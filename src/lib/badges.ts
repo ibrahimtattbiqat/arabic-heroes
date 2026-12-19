@@ -1,0 +1,103 @@
+import { BadgeDef } from './types';
+
+export const BADGES: BadgeDef[] = [
+  {
+    id: 'first_step',
+    emoji: '🌱',
+    title: { ar: 'أول حرف!', en: 'First Step!' },
+    description: { ar: 'حللت أول سؤال عربي', en: 'Solved your first Arabic question' },
+    condition: (p) => p.totalSolved >= 1,
+  },
+  {
+    id: 'ten_correct',
+    emoji: '⭐',
+    title: { ar: 'نجم العربية', en: 'Arabic Star' },
+    description: { ar: '10 إجابات صحيحة', en: '10 correct answers' },
+    condition: (p) => p.totalCorrect >= 10,
+  },
+  {
+    id: 'fifty_correct',
+    emoji: '🌟',
+    title: { ar: 'بطل الحروف', en: 'Letter Hero' },
+    description: { ar: '50 إجابة صحيحة', en: '50 correct answers' },
+    condition: (p) => p.totalCorrect >= 50,
+  },
+  {
+    id: 'two_hundred',
+    emoji: '🏅',
+    title: { ar: 'فارس الفصحى', en: 'Arabic Knight' },
+    description: { ar: '200 إجابة صحيحة', en: '200 correct answers' },
+    condition: (p) => p.totalCorrect >= 200,
+  },
+  {
+    id: 'streak_5',
+    emoji: '🔥',
+    title: { ar: '5 ورا بعض!', en: '5 in a Row!' },
+    description: { ar: 'أجبت 5 إجابات صحيحة متتالية', en: 'Got 5 right answers in a row' },
+    condition: (p) => p.bestAnswerStreak >= 5,
+  },
+  {
+    id: 'streak_12',
+    emoji: '⚡',
+    title: { ar: 'سلسلة نارية!', en: 'Super Streak!' },
+    description: { ar: 'أجبت 12 إجابة صحيحة متتالية', en: 'Got 12 right answers in a row' },
+    condition: (p) => p.bestAnswerStreak >= 12,
+  },
+  {
+    id: 'harakat_master',
+    emoji: '🎵',
+    title: { ar: 'بطل الحركات', en: 'Harakat Hero' },
+    description: { ar: 'أجبت 15 سؤال حركات صح', en: '15 correct vowel questions' },
+    condition: (p) => (p.topicStats.harakat?.correct ?? 0) >= 15,
+  },
+  {
+    id: 'word_builder',
+    emoji: '🧱',
+    title: { ar: 'بنّاء الكلمات', en: 'Word Builder' },
+    description: { ar: 'ركّبت 10 كلمات بنجاح', en: 'Built 10 Arabic words' },
+    condition: (p) => (p.topicStats.build_word?.correct ?? 0) >= 10,
+  },
+  {
+    id: 'sun_moon_pro',
+    emoji: '☀️',
+    title: { ar: 'صديق الشمس والقمر', en: 'Sun & Moon Pro' },
+    description: { ar: '10 إجابات صح في الشمسية والقمرية', en: '10 right in Sun & Moon' },
+    condition: (p) => (p.topicStats.sun_moon?.correct ?? 0) >= 10,
+  },
+  {
+    id: 'reader_star',
+    emoji: '📖',
+    title: { ar: 'قارئ مبدع', en: 'Super Reader' },
+    description: { ar: '10 إجابات صح في القراءة والجمل', en: '10 right in Reading & Sentences' },
+    condition: (p) =>
+      (p.topicStats.reading_match?.correct ?? 0) + (p.topicStats.sentence_order?.correct ?? 0) >= 10,
+  },
+  {
+    id: 'tracer_pro',
+    emoji: '✍️',
+    title: { ar: 'خطّاط صغير', en: 'Little Calligrapher' },
+    description: { ar: 'كتبت 5 حروف في صفحة الكتابة', en: 'Traced 5 Arabic letters' },
+    condition: (p) => p.tracedLettersCount >= 5,
+  },
+  {
+    id: 'speed_hero',
+    emoji: '⏱️',
+    title: { ar: 'أسرع قارئ', en: 'Speed Reader' },
+    description: { ar: 'أحرزت 8+ في تحدي الـ 60 ثانية', en: 'Scored 8+ in 60s Rush' },
+    condition: (p) => p.bestSpeedScore >= 8,
+  },
+  {
+    id: 'three_day_streak',
+    emoji: '🗓️',
+    title: { ar: 'مثابر 3 أيام', en: '3-Day Habit' },
+    description: { ar: 'تدرّبت 3 أيام متواصلة', en: 'Practiced 3 days in a row' },
+    condition: (p) => p.streakDays >= 3,
+  },
+  {
+    id: 'coin_collector',
+    emoji: '💰',
+    title: { ar: 'جامع الكنوز', en: 'Treasure Collector' },
+    description: { ar: 'جمعت 200 عملة ذهبية', en: 'Earned 200+ coins' },
+    condition: (p) => p.coins >= 200,
+  },
+];

@@ -1,0 +1,124 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    -webkit-tap-highlight-color: transparent;
+    scroll-behavior: smooth;
+    overscroll-behavior-y: contain;
+    touch-action: manipulation;
+  }
+
+  body {
+    @apply bg-cream text-ink antialiased;
+    min-height: 100dvh;
+    background-image:
+      radial-gradient(circle at 12% 10%, rgba(254, 243, 199, 0.72) 0%, transparent 40%),
+      radial-gradient(circle at 88% 8%, rgba(209, 250, 229, 0.75) 0%, transparent 42%),
+      radial-gradient(circle at 80% 88%, rgba(224, 242, 254, 0.6) 0%, transparent 42%),
+      radial-gradient(circle at 10% 90%, rgba(255, 228, 230, 0.5) 0%, transparent 40%);
+    background-attachment: fixed;
+    padding-left: env(safe-area-inset-left);
+    padding-right: env(safe-area-inset-right);
+  }
+
+  input,
+  select,
+  textarea {
+    font-size: 16px;
+  }
+
+  button,
+  a {
+    touch-action: manipulation;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+  }
+}
+
+@layer components {
+  .hero-card {
+    @apply bg-white rounded-3xl border border-slate-100 shadow-card;
+  }
+
+  .btn-chunky {
+    @apply inline-flex items-center justify-center gap-2 font-bold rounded-2xl transition-transform duration-75 select-none active:scale-[0.96] active:brightness-95 disabled:opacity-50 disabled:cursor-not-allowed;
+  }
+
+  .btn-primary {
+    @apply btn-chunky bg-brand-600 text-white border-b-4 border-brand-800 hover:bg-brand-500 shadow-sm;
+  }
+
+  .btn-sunny {
+    @apply btn-chunky bg-sunny-400 text-slate-900 border-b-4 border-sunny-600 hover:bg-sunny-300 shadow-sm;
+  }
+
+  .btn-soft {
+    @apply btn-chunky bg-white text-slate-700 border border-slate-200 border-b-4 border-b-slate-200 hover:bg-slate-50;
+  }
+}
+
+@keyframes balloonRise {
+  0% {
+    transform: translate3d(0, 0, 0) rotate(-4deg) scale(0.9);
+    opacity: 0;
+  }
+  12% {
+    opacity: 1;
+  }
+  50% {
+    transform: translate3d(var(--balloon-drift, 14px), -55vh, 0) rotate(5deg) scale(1);
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(calc(var(--balloon-drift, 14px) * -0.6), -122vh, 0) rotate(-6deg) scale(1.06);
+    opacity: 0;
+  }
+}
+
+@keyframes cheerPop {
+  0% {
+    transform: translate(-50%, 10px) scale(0.7);
+    opacity: 0;
+  }
+  18% {
+    transform: translate(-50%, 0px) scale(1.06);
+    opacity: 1;
+  }
+  30% {
+    transform: translate(-50%, 0px) scale(1);
+    opacity: 1;
+  }
+  82% {
+    transform: translate(-50%, -6px) scale(1);
+    opacity: 1;
+  }
+  100% {
+    transform: translate(-50%, -22px) scale(0.92);
+    opacity: 0;
+  }
+}
+
+.animate-balloon-rise {
+  animation-name: balloonRise;
+  animation-timing-function: cubic-bezier(0.22, 0.61, 0.36, 1);
+  animation-fill-mode: forwards;
+}
+
+.animate-cheer-pop {
+  animation: cheerPop 1.9s ease-out forwards;
+}
+
+.pb-safe {
+  padding-bottom: max(0.65rem, env(safe-area-inset-bottom));
+}
+
+.pt-safe {
+  padding-top: max(0.65rem, env(safe-area-inset-top));
+}
+
+.main-bottom-space {
+  padding-bottom: calc(4.9rem + env(safe-area-inset-bottom));
+}
