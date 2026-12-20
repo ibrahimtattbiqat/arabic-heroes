@@ -3,7 +3,8 @@
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { Suspense } from 'react';
-import { ArrowLeft, ArrowRight, Lock, Star } from 'lucide-react';
+import { useState } from 'react';
+import { ArrowLeft, ArrowRight, Lock, Star, Unlock } from 'lucide-react';
 import { useApp } from '@/components/AppProvider';
 import { TopicIcon } from '@/components/TopicIcon';
 import { playTapSound } from '@/lib/audio';
@@ -13,13 +14,15 @@ import { TopicId } from '@/lib/types';
 
 function LevelsContent() {
   const params = useSearchParams();
-  const { lang, sound, progress } = useApp();
+  const { lang, sound, progress, toggleUnlockAllLevels } = useApp();
+  const [showParentUnlock, setShowParentUnlock] = useState(false);
   const rawTopic = (params.get('topic') || 'alphabet_sound') as TopicId;
   const topicId: Exclude<TopicId, 'mixed'> =
     rawTopic !== 'mixed' && GAME_WORLD_IDS.includes(rawTopic) ? rawTopic : 'alphabet_sound';
   const meta = TOPICS[topicId];
   const worldMap = progress.worldLevels[topicId] || {};
   const stats = getWorldTotalStars(progress.worldLevels, topicId);
+  const allUnlocked = Boolean(progress.unlockedAllWorlds?.[topicId]);
 
   const levels = Array.from({ length: TOTAL_GAME_LEVELS }, (_, i) => i + 1);
   const BackIcon = lang === 'ar' ? ArrowRight : ArrowLeft;
@@ -72,7 +75,7 @@ function LevelsContent() {
         {levels.map((gl) => {
           const rec = worldMap[gl];
           const stars = rec?.stars ?? 0;
-          const unlocked = gl <= stats.highestUnlocked || gl <= 3;
+          const unlocked = allUnlocked || gl <= stats.highestUnlocked || gl <= 3;
           const isCurrent = gl === stats.highestUnlocked;
           const tier = getGameLevelTier(gl);
 
@@ -118,6 +121,62 @@ function LevelsContent() {
             </Link>
           );
         })}
+      </div>
+
+      {/* Parent helper to unlock OR re-lock all 50 levels (preserves earned stars!) */}
+      <div className="flex justify-center pt-1 pb-2">
+        {showParentUnlock ? (
+          <div className="flex flex-wrap items-center justify-center gap-2 rounded-2xl bg-brand-50 border border-brand-200 px-3 py-2 text-xs font-bold">
+            <span className="text-brand-800">
+              {allUnlocked
+                ? lang === 'ar'
+                  ? 'إعادة قفل المستويات غير المكتملة؟ (النجوم محفوظة)'
+                  : 'Re-lock unplayed levels? (Stars stay safe)'
+                : lang === 'ar'
+                ? 'فتح كل الـ 50 مستوى لهذا العالم؟'
+                : 'Unlock all 50 levels?'}
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                toggleUnlockAllLevels(topicId, !allUnlocked);
+                setShowParentUnlock(false);
+              }}
+              className={`rounded-xl px-3 py-1 text-white font-extrabold ${
+                allUnlocked ? 'bg-slate-700' : 'bg-brand-600'
+              }`}
+            >
+              {lang === 'ar' ? 'نعم' : 'Yes'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowParentUnlock(false)}
+              className="rounded-xl bg-white border border-slate-200 px-2.5 py-1 text-slate-600 font-extrabold"
+            >
+              {lang === 'ar' ? 'إلغاء' : 'No'}
+            </button>
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setShowParentUnlock(true)}
+            className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-400 hover:text-brand-600 transition"
+          >
+            {allUnlocked ? (
+              <>
+                <Lock className="h-3.5 w-3.5" />
+                {lang === 'ar'
+                  ? 'إعادة قفل المستويات غير المكتملة (لولي الأمر)'
+                  : 'Re-lock unplayed levels (Parent)'}
+              </>
+            ) : (
+              <>
+                <Unlock className="h-3.5 w-3.5" />
+                {lang === 'ar' ? 'فتح كل المستويات (لولي الأمر)' : 'Unlock all levels (Parent)'}
+              </>
+            )}
+          </button>
+        )}
       </div>
     </div>
   );

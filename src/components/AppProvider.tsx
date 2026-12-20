@@ -42,6 +42,7 @@ interface AppContextValue {
     durationSec: number;
   }) => { earnedStars: number; earnedCoins: number };
   buyOrEquipAvatar: (avatarId: string) => boolean;
+  toggleUnlockAllLevels: (topic: Exclude<TopicId, 'mixed'>, unlock: boolean) => void;
   incrementTracedLetters: () => void;
   resolveMistake: (mistakeId: string) => void;
   claimDailyChest: () => boolean;
@@ -191,6 +192,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return ok;
   }, []);
 
+  const toggleUnlockAllLevels = useCallback(
+    (topic: Exclude<TopicId, 'mixed'>, unlock: boolean) => {
+      commit((prev) => ({
+        ...prev,
+        unlockedAllWorlds: {
+          ...(prev.unlockedAllWorlds || {}),
+          [topic]: unlock,
+        },
+      }));
+    },
+    [commit]
+  );
+
   const incrementTracedLetters = useCallback(() => {
     setProgress((prev) => {
       const base: UserProgress = {
@@ -330,6 +344,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         recordAnswer,
         recordSession,
         buyOrEquipAvatar,
+        toggleUnlockAllLevels,
         incrementTracedLetters,
         resolveMistake,
         claimDailyChest,

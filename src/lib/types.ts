@@ -178,6 +178,7 @@ export interface UserProgress {
   activeAvatar: string;
   ownedAvatars: string[];
   worldLevels: Partial<Record<Exclude<TopicId, 'mixed'>, Record<number, GameLevelProgress>>>;
+  unlockedAllWorlds?: Partial<Record<Exclude<TopicId, 'mixed'>, boolean>>;
   streakDays: number;
   lastActiveDate: string | null;
   todaySolved: number;

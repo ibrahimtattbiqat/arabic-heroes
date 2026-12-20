@@ -50,6 +50,7 @@ export function createDefaultProgress(): UserProgress {
     activeAvatar: 'lion',
     ownedAvatars: ['lion'],
     worldLevels: {},
+    unlockedAllWorlds: {},
     streakDays: 0,
     lastActiveDate: null,
     todaySolved: 0,
@@ -112,6 +113,7 @@ export function loadProgress(): UserProgress {
       ...parsed,
       todaySolved: isToday ? parsed.todaySolved ?? 0 : 0,
       worldLevels: parsed.worldLevels ?? {},
+      unlockedAllWorlds: parsed.unlockedAllWorlds ?? {},
       ownedAvatars:
         Array.isArray(parsed.ownedAvatars) && parsed.ownedAvatars.length > 0
           ? parsed.ownedAvatars

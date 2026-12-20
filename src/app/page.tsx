@@ -5,6 +5,7 @@ import { useState } from 'react';
 import {
   ChevronDown,
   ChevronUp,
+  Gamepad2,
   Gift,
   Grid,
   Play,
@@ -109,15 +110,15 @@ export default function HomePage() {
         </div>
       </section>
 
-      {/* Sleek 3-Pill Quick Tools Row */}
-      <div className="grid grid-cols-3 gap-2">
+      {/* Sleek 4-Pill Quick Tools Row */}
+      <div className="grid grid-cols-4 gap-2">
         <button
           type="button"
           onClick={() => {
             playTapSound(sound);
             setShowQuests((v) => !v);
           }}
-          className={`flex flex-col items-center justify-center gap-1 rounded-2xl border p-2.5 text-center transition active:scale-[0.96] ${
+          className={`flex flex-col items-center justify-center gap-1 rounded-2xl border p-2 text-center transition active:scale-[0.96] ${
             allQuestsDone && !dq.chestClaimed
               ? 'border-sunny-400 bg-sunny-50 text-amber-800 shadow-sm'
               : 'border-slate-200 bg-white text-slate-700'
@@ -127,33 +128,42 @@ export default function HomePage() {
           <span className="text-[11px] font-extrabold leading-tight">
             {allQuestsDone && !dq.chestClaimed
               ? lang === 'ar'
-                ? 'استلم الكنز!'
+                ? 'الكنز!'
                 : 'Claim!'
-              : lang === 'ar'
-              ? `المهام (${doneCount}/3)`
-              : `Quests ${doneCount}/3`}
+              : `${doneCount}/3`}
           </span>
         </button>
 
         <Link
+          href="/games"
+          onClick={() => playTapSound(sound)}
+          className="flex flex-col items-center justify-center gap-1 rounded-2xl border border-brand-200 bg-gradient-to-br from-brand-50 to-skyfun-50 p-2 text-center text-brand-700 transition active:scale-[0.96]"
+        >
+          <Gamepad2 className="h-5 w-5" />
+          <span className="text-[11px] font-extrabold leading-tight">
+            {lang === 'ar' ? 'ألعاب' : 'Games'}
+          </span>
+        </Link>
+
+        <Link
           href="/alphabet"
           onClick={() => playTapSound(sound)}
-          className="flex flex-col items-center justify-center gap-1 rounded-2xl border border-slate-200 bg-white p-2.5 text-center text-slate-700 transition active:scale-[0.96]"
+          className="flex flex-col items-center justify-center gap-1 rounded-2xl border border-slate-200 bg-white p-2 text-center text-slate-700 transition active:scale-[0.96]"
         >
           <Grid className="h-5 w-5 text-skyfun-600" />
           <span className="text-[11px] font-extrabold leading-tight">
-            {lang === 'ar' ? 'لوحة الحروف' : 'Alphabet'}
+            {lang === 'ar' ? 'الحروف' : 'Alphabet'}
           </span>
         </Link>
 
         <Link
           href="/practice?mode=speed&topic=mixed"
           onClick={() => playTapSound(sound)}
-          className="flex flex-col items-center justify-center gap-1 rounded-2xl border border-slate-200 bg-white p-2.5 text-center text-slate-700 transition active:scale-[0.96]"
+          className="flex flex-col items-center justify-center gap-1 rounded-2xl border border-slate-200 bg-white p-2 text-center text-slate-700 transition active:scale-[0.96]"
         >
           <Timer className="h-5 w-5 text-coral-500" />
           <span className="text-[11px] font-extrabold leading-tight">
-            {lang === 'ar' ? 'تحدي 60 ث' : '60s Rush'}
+            {lang === 'ar' ? '60 ث' : '60s'}
           </span>
         </Link>
       </div>
