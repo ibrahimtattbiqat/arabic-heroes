@@ -1,20 +1,32 @@
 import {
   ARABIC_LETTERS,
   HARAKAT_META,
+  LOOK_ALIKE_FAMILIES,
+  MINIMAL_PAIRS,
   OPPOSITE_PAIRS,
+  PRONOUN_ITEMS,
+  PRONOUN_META,
+  PronounKey,
   READING_PHRASES,
+  ROOT_FAMILIES,
   SENTENCE_ITEMS,
   SUN_MOON_WORDS,
+  SYLLABLE_WORDS,
+  TAA_HAA_WORDS,
   VOCAB_WORDS,
+  fadeTashkeel,
   getContextualForm,
+  getLetterByChar,
+  getPositionKeyInWord,
   normalizeArabic,
   numberToArabicWord,
+  splitVowelizedClusters,
   splitWordToLetters,
   stripHarakat,
   toArabicIndicDigits,
 } from './arabic-data';
 import { getGameLevelTier, getQuestionsPerGameLevel } from './rewards';
-import { BilingualText, Question, TopicId } from './types';
+import { BilingualText, Question, SrsItem, TopicId } from './types';
 
 function randInt(min: number, max: number): number {
   return Math.floor(Math.random() * (max - min + 1)) + min;
@@ -58,7 +70,7 @@ function genAlphabetSound(gl: number): Question {
   const variant = gl <= 8 ? 0 : randInt(0, 2);
 
   if (variant === 0) {
-    // Listen & pick the letter
+    // Listen & pick the letter (no word spoiler in displaySub — clue stays in collapsible hint only!)
     const options = shuffle([target, ...pickDistractors(ARABIC_LETTERS, target, 3, (l) => l.letter)]);
     return {
       id: uid(),
@@ -67,11 +79,10 @@ function genAlphabetSound(gl: number): Question {
       gameLevel: gl,
       prompt: { ar: 'اسمع الصوت واختر الحرف الصحيح', en: 'Listen and tap the right letter' },
       display: '🔊',
-      displaySub: { ar: `تلميح: ${target.exampleEmoji} ${target.exampleAr}`, en: `Hint: ${target.exampleEmoji} ${target.exampleEn}` },
       speakText: target.nameAr,
       speakLang: 'ar',
       autoSpeak: true,
-      visual: { mode: 'letter_card', letter: '؟', emoji: target.exampleEmoji, color: target.color },
+      visual: { mode: 'letter_card', letter: '؟', color: target.color },
       inputKind: 'choice',
       answer: target.letter,
       answerDisplay: { ar: `${target.letter} (${target.nameAr})`, en: `${target.letter} (${target.nameEn})` },
@@ -80,7 +91,10 @@ function genAlphabetSound(gl: number): Question {
         label: { ar: l.letter, en: l.letter },
         rtl: true,
       })),
-      hint: { ar: `يبدأ به كلمة ${target.exampleAr}`, en: `Starts the word "${target.exampleEn}" (${target.exampleAr})` },
+      hint: {
+        ar: `تلميح: يبدأ به ${target.exampleEmoji} ${target.exampleAr}`,
+        en: `Starts the word ${target.exampleEmoji} "${target.exampleEn}" (${target.exampleAr})`,
+      },
       explanation: {
         ar: `هذا هو حرف «${target.nameAr}» (${target.letter}) مثل ${target.exampleEmoji} ${target.exampleAr}.`,
         en: `That's "${target.nameEn}" (${target.letter}) as in ${target.exampleEmoji} ${target.exampleAr}.`,
@@ -169,7 +183,67 @@ function genLetterForms(gl: number): Question {
     medial: { ar: 'في وسط الكلمة', en: 'in the MIDDLE of a word' },
     final: { ar: 'في آخر الكلمة', en: 'at the END of a word' },
   };
-  const variant = gl <= 12 ? 0 : randInt(0, 1);
+  const variant = gl <= 8 ? randInt(0, 1) : randInt(0, 2);
+
+  if (variant === 1) {
+    // Highlight a target letter inside a REAL Arabic word!
+    const maxLvl = gl <= 15 ? 1 : gl <= 32 ? 2 : 3;
+    const wordPool = VOCAB_WORDS.filter((w) => w.level <= maxLvl && splitWordToLetters(w.plain).length >= 3);
+    const word = pick(wordPool);
+    const plainLetters = splitWordToLetters(word.plain);
+    const clusters = splitVowelizedClusters(word.ar);
+    if (clusters.length === plainLetters.length && plainLetters.length >= 2) {
+      const targetIdx = randInt(0, plainLetters.length - 1);
+      const rawChar = plainLetters[targetIdx];
+      const info = getLetterByChar(rawChar);
+      if (info) {
+        const posKey = getPositionKeyInWord(plainLetters, targetIdx);
+        const allLabels: Record<'isolated' | 'initial' | 'medial' | 'final', BilingualText> = {
+          isolated: { ar: 'منفصل (لوحده)', en: 'Alone (isolated)' },
+          initial: { ar: 'أول الكلمة', en: 'Start (initial)' },
+          medial: { ar: 'وسط الكلمة', en: 'Middle (medial)' },
+          final: { ar: 'آخر الكلمة', en: 'End (final)' },
+        };
+        return {
+          id: uid(),
+          topic: 'letter_forms',
+          level: getGameLevelTier(gl).level,
+          gameLevel: gl,
+          prompt: {
+            ar: `أين مكان حرف «${info.letter}» في هذه الكلمة؟`,
+            en: `Which shape is "${info.letter}" using in this word?`,
+          },
+          display: word.ar,
+          displayRtl: true,
+          speakText: word.ar,
+          speakLang: 'ar',
+          autoSpeak: true,
+          visual: {
+            mode: 'word_highlight',
+            parts: clusters,
+            highlightIndex: targetIdx,
+            emoji: word.emoji,
+            label: { ar: `ركّز على الحرف الملوّن`, en: `Focus on the highlighted letter` },
+          },
+          inputKind: 'choice',
+          answer: posKey,
+          answerDisplay: allLabels[posKey],
+          choices: shuffle(['isolated', 'initial', 'medial', 'final'] as const).map((k) => ({
+            value: k,
+            label: allLabels[k],
+          })),
+          hint: {
+            ar: `انظر هل الحرف متصل من اليمين أو من اليسار داخل كلمة «${word.ar}»`,
+            en: `Check if the highlighted letter connects on the right, left, both, or neither!`,
+          },
+          explanation: {
+            ar: `في كلمة «${word.ar}»، حرف «${info.letter}» جاء ${allLabels[posKey].ar}: ${getContextualForm(plainLetters, targetIdx)}.`,
+            en: `In "${word.ar}" (${word.en}), "${info.letter}" is in ${allLabels[posKey].en} form: ${getContextualForm(plainLetters, targetIdx)}.`,
+          },
+        };
+      }
+    }
+  }
 
   if (variant === 0) {
     // Given letter + position, pick the right connected form
@@ -354,17 +428,63 @@ function genHarakat(gl: number): Question {
   };
 }
 
-/** 4. Long Vowels — Madd (مد بالألف / الواو / الياء) */
+/** 4. Long Vowels — Madd (مد بالألف / الواو / الياء) + Contrastive Minimal Pairs */
 function genMaddLong(gl: number): Question {
   const maddWords = VOCAB_WORDS.filter((w) => Boolean(w.madd));
-  const w = pick(maddWords);
-  const maddType = w.madd!;
   const labels: Record<'alif' | 'waw' | 'ya', BilingualText> = {
     alif: { ar: 'مد بالألف (ا)', en: 'Madd Alif (ا)' },
     waw: { ar: 'مد بالواو (و)', en: 'Madd Waw (و)' },
     ya: { ar: 'مد بالياء (ي)', en: 'Madd Ya (ي)' },
   };
-  const variant = gl <= 12 ? 0 : randInt(0, 1);
+  const variant = gl <= 8 ? randInt(0, 1) : randInt(0, 2);
+
+  if (variant === 2) {
+    // Contrastive Minimal Pair drill: short vs long vowel!
+    const pair = pick(MINIMAL_PAIRS);
+    const askLong = Math.random() < 0.7;
+    const targetWord = askLong ? pair.longWord : pair.shortWord;
+    const targetPlain = stripHarakat(targetWord);
+    const shortPlain = stripHarakat(pair.shortWord);
+    const longPlain = stripHarakat(pair.longWord);
+
+    return {
+      id: uid(),
+      topic: 'madd_long',
+      level: getGameLevelTier(gl).level,
+      gameLevel: gl,
+      prompt: askLong
+        ? { ar: 'أي كلمة فيها مد طويل (حركة طويلة)؟', en: 'Which word has the LONG vowel (Madd)?' }
+        : { ar: 'أي كلمة فيها حركات قصيرة فقط (بدون مد)؟', en: 'Which word has SHORT vowels only (no Madd)?' },
+      display: `${pair.shortWord}  /  ${pair.longWord}`,
+      displayRtl: true,
+      speakText: pair.longWord,
+      speakLang: 'ar',
+      autoSpeak: true,
+      visual: {
+        mode: 'minimal_pair',
+        pairA: { ar: pair.shortWord, label: pair.shortEn, emoji: pair.shortEmoji },
+        pairB: { ar: pair.longWord, label: pair.longEn, emoji: pair.longEmoji },
+      },
+      inputKind: 'choice',
+      answer: targetPlain,
+      answerDisplay: { ar: targetWord, en: `${targetWord} (${askLong ? pair.longEn : pair.shortEn})` },
+      choices: shuffle([
+        { value: shortPlain, label: { ar: `${pair.shortEmoji} ${pair.shortWord}`, en: `${pair.shortEmoji} ${pair.shortWord}` }, rtl: true },
+        { value: longPlain, label: { ar: `${pair.longEmoji} ${pair.longWord}`, en: `${pair.longEmoji} ${pair.longWord}` }, rtl: true },
+      ]),
+      hint: {
+        ar: `استمع للفرق بين الصوت القصير «${pair.shortWord}» والممدود «${pair.longWord}»!`,
+        en: `Compare short "${pair.shortWord}" vs stretched "${pair.longWord}" (${labels[pair.madd].en})!`,
+      },
+      explanation: {
+        ar: `«${pair.longWord}» (${pair.longEn}) بها ${labels[pair.madd].ar}، أما «${pair.shortWord}» (${pair.shortEn}) فحركاتها قصيرة.`,
+        en: `"${pair.longWord}" (${pair.longEn}) has ${labels[pair.madd].en}, while "${pair.shortWord}" (${pair.shortEn}) uses short vowels only.`,
+      },
+    };
+  }
+
+  const w = pick(maddWords);
+  const maddType = w.madd!;
 
   if (variant === 0) {
     return {
@@ -704,9 +824,133 @@ function genConnectLetters(gl: number): Question {
   };
 }
 
-/** 11. Syllables / Letter Count (تحليل الكلمات) */
+/** 11. Syllables & Word Chop (التحليل الصوتي: مقطع ساكن + مد وممدود + عدّ الحروف) */
 function genSyllables(gl: number): Question {
   const maxLen = gl <= 15 ? 1 : gl <= 30 ? 2 : 3;
+  // Blend true Arabic syllable chopping (~67% of questions) with letter counting (~33%)
+  const variant = gl <= 10 ? randInt(0, 1) : randInt(0, 2);
+
+  if (variant === 0 || variant === 1) {
+    const sylPool = SYLLABLE_WORDS.filter((w) => w.level <= maxLen);
+    const target = pick(sylPool);
+    const sylCount = target.syllables.length;
+
+    if (variant === 0) {
+      // Pick the correct Arabic syllable chop (Al-Maqta Al-Sakin / Madd+Mamdood)!
+      const correctStr = target.syllables.join(' / ');
+      const letters = splitWordToLetters(target.plain);
+      const wrongSplits = new Set<string>();
+      // Plausible wrong split 1: split every letter separately (common kid error — breaking sukun or madd!)
+      const rawLettersSplit = letters.join(' / ');
+      if (rawLettersSplit !== correctStr) wrongSplits.add(rawLettersSplit);
+      // Plausible wrong split 2: merge first two or last two syllables together if >= 3
+      if (target.syllables.length >= 3) {
+        const merged = [target.syllables[0] + target.syllables[1], ...target.syllables.slice(2)].join(' / ');
+        if (merged !== correctStr) wrongSplits.add(merged);
+        const mergedEnd = [...target.syllables.slice(0, -2), target.syllables[target.syllables.length - 2] + target.syllables[target.syllables.length - 1]].join(' / ');
+        if (mergedEnd !== correctStr) wrongSplits.add(mergedEnd);
+      }
+      // Plausible wrong split 3: shift break inside 2-syllable words
+      if (target.syllables.length === 2 && letters.length >= 3) {
+        const clusters = splitVowelizedClusters(target.ar);
+        if (clusters.length >= 3) {
+          const wrongShift = [clusters[0], clusters.slice(1).join('')].join(' / ');
+          if (wrongShift !== correctStr) wrongSplits.add(wrongShift);
+          const wrongShift2 = [clusters.slice(0, clusters.length - 1).join(''), clusters[clusters.length - 1]].join(' / ');
+          if (wrongShift2 !== correctStr && wrongShift2 !== rawLettersSplit) wrongSplits.add(wrongShift2);
+        }
+      }
+      // Pad with distractor words' splits if needed
+      const fallbackPool = shuffle(SYLLABLE_WORDS.filter((w) => w.plain !== target.plain));
+      for (const fw of fallbackPool) {
+        if (wrongSplits.size >= 2) break;
+        const s = fw.syllables.join(' / ');
+        if (s !== correctStr) wrongSplits.add(s);
+      }
+      const options = shuffle([correctStr, ...Array.from(wrongSplits).slice(0, 2)]);
+      const hasSakin = target.types.includes('sakin');
+      const hasMadd = target.types.includes('madd');
+      const ruleTip =
+        hasSakin && hasMadd
+          ? { ar: 'الساكن مع اللي قبله، والمد مع الممدود!', en: 'Sukun stays with the letter before it, and Madd stays with its vowel letter!' }
+          : hasSakin
+          ? { ar: 'الساكن مع الحرف الذي قبله (مقطع ساكن)!', en: 'Keep the Sukun (ْ) glued to the letter before it!' }
+          : hasMadd
+          ? { ar: 'حرف المد (ا/و/ي) يبقى مع الممدود!', en: 'Keep the long vowel (ا/و/ي) glued to the letter before it!' }
+          : { ar: 'كل حرف متحرك وحده مقطع!', en: 'Each vowelized consonant makes its own beat!' };
+
+      return {
+        id: uid(),
+        topic: 'syllables',
+        level: getGameLevelTier(gl).level,
+        gameLevel: gl,
+        prompt: { ar: 'اختر التقطيع الصوتي الصحيح للكلمة!', en: 'Pick the right Arabic syllable chop!' },
+        display: target.ar,
+        displayRtl: true,
+        displaySub: { ar: `${target.emoji} ${target.en}`, en: `${target.emoji} ${target.en}` },
+        speakText: target.ar,
+        speakLang: 'ar',
+        autoSpeak: true,
+        visual: { mode: 'emoji', emoji: target.emoji, label: { ar: target.ar, en: target.en } },
+        inputKind: 'choice',
+        answer: correctStr,
+        answerDisplay: { ar: correctStr, en: correctStr },
+        choices: options.map((opt) => ({
+          value: opt,
+          label: { ar: opt, en: opt },
+          rtl: true,
+        })),
+        hint: ruleTip,
+        explanation: {
+          ar: `نحلل «${target.ar}» هكذا: ${correctStr} (${toArabicIndicDigits(sylCount)} مقاطع).`,
+          en: `"${target.ar}" (${target.en}) chops into ${sylCount} beats: ${correctStr}`,
+        },
+      };
+    }
+
+    // Variant 1: See crisp visual syllable pills and count the syllable beats!
+    const countChoices = new Set<number>([sylCount]);
+    for (const off of [1, -1, 2, 3]) {
+      if (countChoices.size >= 4) break;
+      if (sylCount + off >= 1 && sylCount + off <= 5) countChoices.add(sylCount + off);
+    }
+    return {
+      id: uid(),
+      topic: 'syllables',
+      level: getGameLevelTier(gl).level,
+      gameLevel: gl,
+      prompt: { ar: 'كم مقطعاً صوتياً في هذه الكلمة؟', en: 'How many syllable beats are in this word?' },
+      display: target.ar,
+      displayRtl: true,
+      displaySub: { ar: `${target.en}`, en: `${target.en}` },
+      speakText: target.ar,
+      speakLang: 'ar',
+      autoSpeak: true,
+      visual: {
+        mode: 'syllable_chop',
+        emoji: target.emoji,
+        parts: target.syllables,
+        syllableTypes: target.types,
+      },
+      inputKind: 'choice',
+      answer: String(sylCount),
+      answerDisplay: {
+        ar: `${toArabicIndicDigits(sylCount)} مقاطع (${target.syllables.join(' / ')})`,
+        en: `${sylCount} syllables (${target.syllables.join(' / ')})`,
+      },
+      choices: shuffle(Array.from(countChoices)).map((n) => ({
+        value: String(n),
+        label: { ar: `${toArabicIndicDigits(n)}`, en: `${n} ${n === 1 ? 'beat' : 'beats'}` },
+      })),
+      hint: { ar: 'صفّق مع كل مقطع ملوّن!', en: 'Clap once for each colored syllable pill!' },
+      explanation: {
+        ar: `كلمة «${target.ar}» بها ${toArabicIndicDigits(sylCount)} مقاطع: ${target.syllables.join(' / ')}`,
+        en: `"${target.ar}" has ${sylCount} syllable beats: ${target.syllables.join(' / ')}`,
+      },
+    };
+  }
+
+  // Variant 2: Count individual letters
   const target = pick(VOCAB_WORDS.filter((w) => w.level <= maxLen));
   const letters = splitWordToLetters(target.plain);
   const count = letters.length;
@@ -837,13 +1081,20 @@ function genOpposites(gl: number): Question {
   };
 }
 
-/** 14. Read & Match (اقرأ واختر) */
+/** 14. Read & Match (اقرأ واختر) — with Gradual Tashkeel Fading! */
 function genReadingMatch(gl: number): Question {
   const maxLvl = gl <= 15 ? 1 : gl <= 32 ? 2 : 3;
   const pool = READING_PHRASES.filter((p) => p.level <= maxLvl);
   const item = pick(pool);
   const distractors = pickDistractors(READING_PHRASES, item, 3, (p) => p.ar);
   const options = shuffle([item, ...distractors]);
+  const shownText = fadeTashkeel(item.ar, gl);
+  const fadeLabel: BilingualText | undefined =
+    gl >= 39
+      ? { ar: 'تحدي القراءة بدون تشكيل! 🚀', en: 'Unvoweled fluency challenge! 🚀' }
+      : gl >= 26
+      ? { ar: 'تشكيل خفيف للتدريب ✨', en: 'Light vowels mode ✨' }
+      : undefined;
 
   return {
     id: uid(),
@@ -851,9 +1102,10 @@ function genReadingMatch(gl: number): Question {
     level: getGameLevelTier(gl).level,
     gameLevel: gl,
     prompt: { ar: 'اقرأ الجملة واختر المعنى الصحيح', en: 'Read the Arabic phrase & pick the match' },
-    display: item.ar,
+    display: shownText,
     displayRtl: true,
-    speakText: item.ar,
+    displaySub: fadeLabel,
+    speakText: item.ar, // always speak full vowelized Arabic!
     speakLang: 'ar',
     autoSpeak: gl <= 15,
     inputKind: 'choice',
@@ -863,7 +1115,7 @@ function genReadingMatch(gl: number): Question {
       value: opt.ar,
       label: { ar: `${opt.emoji} ${opt.en}`, en: `${opt.emoji} ${opt.en}` },
     })),
-    hint: { ar: 'اضغط استماع لو احتجت مساعدة!', en: 'Tap Listen if you need help reading!' },
+    hint: { ar: `بالتشكيل الكامل: ${item.ar}`, en: `With full vowels: ${item.ar}` },
     explanation: {
       ar: `«${item.ar}» معناها: ${item.emoji} ${item.en}`,
       en: `"${item.ar}" means ${item.emoji} ${item.en}.`,
@@ -977,17 +1229,327 @@ function genArabicNumbers(gl: number): Question {
   };
 }
 
+/** 17. Dot Twins / Look-Alike Letter Families (الحروف المتشابهة) */
+function genLookAlikes(gl: number): Question {
+  const familyPoolSize = gl <= 12 ? 3 : gl <= 25 ? 6 : LOOK_ALIKE_FAMILIES.length;
+  const family = pick(LOOK_ALIKE_FAMILIES.slice(0, familyPoolSize));
+  const familyLetters = family.letters;
+  const targetChar = pick(familyLetters);
+  const targetInfo = getLetterByChar(targetChar)!;
+  const variant = gl <= 10 ? 0 : randInt(0, 2);
+
+  if (variant === 0) {
+    // Listen to the sound and pick strictly from the same-shape dotted family!
+    const options = shuffle([...familyLetters]);
+    return {
+      id: uid(),
+      topic: 'look_alikes',
+      level: getGameLevelTier(gl).level,
+      gameLevel: gl,
+      prompt: { ar: 'اسمع الصوت واختر التوأم الصحيح!', en: 'Listen & pick the right Dot Twin!' },
+      display: familyLetters.join('  •  '),
+      displayRtl: true,
+      displaySub: family.title,
+      speakText: targetInfo.nameAr,
+      speakLang: 'ar',
+      autoSpeak: true,
+      visual: { mode: 'letter_card', letter: '؟', color: family.color },
+      inputKind: 'choice',
+      answer: targetInfo.letter,
+      answerDisplay: { ar: `${targetInfo.letter} (${targetInfo.nameAr})`, en: `${targetInfo.letter} (${targetInfo.nameEn})` },
+      choices: options.map((ch) => ({
+        value: ch,
+        label: { ar: ch, en: ch },
+        rtl: true,
+      })),
+      hint: family.tip,
+      explanation: {
+        ar: `هذا حرف «${targetInfo.nameAr}» (${targetInfo.letter}). ${family.tip.ar}`,
+        en: `That's "${targetInfo.nameEn}" (${targetInfo.letter}). ${family.tip.en}`,
+      },
+    };
+  }
+
+  if (variant === 1) {
+    // Pick the missing twin letter inside a real Arabic word starting with this letter!
+    const candidates = VOCAB_WORDS.filter((w) => {
+      const first = splitWordToLetters(w.plain)[0];
+      return familyLetters.includes(first);
+    });
+    const word = candidates.length > 0 ? pick(candidates) : undefined;
+    if (word) {
+      const letters = splitWordToLetters(word.plain);
+      const first = letters[0];
+      const info = getLetterByChar(first)!;
+      const masked = ['＿', ...letters.slice(1)].join(' ');
+      return {
+        id: uid(),
+        topic: 'look_alikes',
+        level: getGameLevelTier(gl).level,
+        gameLevel: gl,
+        prompt: { ar: 'اختر الحرف المتشابه الصحيح لتكملة الكلمة!', en: 'Pick the right look-alike letter to complete the word!' },
+        display: masked,
+        displayRtl: true,
+        displaySub: { ar: `${word.emoji}`, en: `${word.emoji} ${word.en}` },
+        speakText: word.ar,
+        speakLang: 'ar',
+        autoSpeak: true,
+        visual: { mode: 'emoji', emoji: word.emoji, label: { ar: word.en, en: word.en } },
+        inputKind: 'choice',
+        answer: info.letter,
+        answerDisplay: { ar: `${word.ar} (${info.letter})`, en: `${word.ar} (${info.letter})` },
+        choices: shuffle([...familyLetters]).map((ch) => ({
+          value: ch,
+          label: { ar: ch, en: ch },
+          rtl: true,
+        })),
+        hint: family.tip,
+        explanation: {
+          ar: `كلمة «${word.ar}» تبدأ بحرف «${info.letter}» (${info.nameAr}). ${family.tip.ar}`,
+          en: `"${word.ar}" (${word.en}) starts with "${info.letter}" (${info.nameEn}). ${family.tip.en}`,
+        },
+      };
+    }
+  }
+
+  // Variant 2: Identify the twin letter by its dot rule!
+  const dotDesc =
+    targetInfo.dots === 0
+      ? { ar: 'أي حرف بدون نقاط؟', en: 'Which twin has NO dots?' }
+      : {
+          ar: `أي حرف له ${toArabicIndicDigits(targetInfo.dots)} ${
+            targetInfo.dots === 1 ? 'نقطة' : 'نقاط'
+          } ${targetInfo.dotPos === 'below' ? 'تحته' : targetInfo.dotPos === 'inside' ? 'في بطنه' : 'فوقه'}؟`,
+          en: `Which twin has ${targetInfo.dots} ${targetInfo.dots === 1 ? 'dot' : 'dots'} ${targetInfo.dotPos.toUpperCase()}?`,
+        };
+  return {
+    id: uid(),
+    topic: 'look_alikes',
+    level: getGameLevelTier(gl).level,
+    gameLevel: gl,
+    prompt: dotDesc,
+    display: familyLetters.join('  /  '),
+    displayRtl: true,
+    displaySub: family.title,
+    speakText: targetInfo.nameAr,
+    speakLang: 'ar',
+    inputKind: 'choice',
+    answer: targetInfo.letter,
+    answerDisplay: { ar: `${targetInfo.letter} (${targetInfo.nameAr})`, en: `${targetInfo.letter} (${targetInfo.nameEn})` },
+    choices: shuffle([...familyLetters]).map((ch) => ({
+      value: ch,
+      label: { ar: ch, en: ch },
+      rtl: true,
+    })),
+    hint: family.tip,
+    explanation: {
+      ar: `الإجابة: «${targetInfo.letter}» (${targetInfo.nameAr}). ${family.tip.ar}`,
+      en: `Answer: "${targetInfo.letter}" (${targetInfo.nameEn}). ${family.tip.en}`,
+    },
+  };
+}
+
+/** 18. Taa Marbuta (ة) vs Haa (ه) vs Taa Maftuha (ت) */
+function genTaaHaa(gl: number): Question {
+  const maxLvl = gl <= 12 ? 1 : gl <= 28 ? 2 : 3;
+  const pool = TAA_HAA_WORDS.filter((w) => w.level <= maxLvl);
+  const target = pick(pool);
+  const endingMeta: Record<'ة' | 'ه' | 'ت', { label: BilingualText; rule: BilingualText }> = {
+    'ة': {
+      label: { ar: 'ة (تاء مربوطة)', en: 'ة (Taa Marbuta)' },
+      rule: { ar: 'تُنطق هاءً عند الوقف وتاءً مع الحركة، وعليها نقطتان!', en: 'Sounds soft "a/h" when stopping, "t" with a vowel — 2 dots!' },
+    },
+    'ه': {
+      label: { ar: 'ه (هاء)', en: 'ه (Haa)' },
+      rule: { ar: 'تُنطق دائماً هاءً خفيفة، وبدون نقاط!', en: 'Always sounds like soft "h" — NO dots!' },
+    },
+    'ت': {
+      label: { ar: 'ت (تاء مفتوحة)', en: 'ت (Taa Maftuha)' },
+      rule: { ar: 'تُنطق دائماً تاءً واضحة حتى عند الوقف!', en: 'Always sounds like crisp "t" even when stopping!' },
+    },
+  };
+  const variant = gl <= 10 ? 0 : randInt(0, 1);
+
+  return {
+    id: uid(),
+    topic: 'taa_haa',
+    level: getGameLevelTier(gl).level,
+    gameLevel: gl,
+    prompt:
+      variant === 0
+        ? { ar: 'بأي حرف تنتهي هذه الكلمة؟ (ة / ه / ت)', en: 'Which ending finishes this word? (ة / ه / ت)' }
+        : { ar: 'استمع جيداً واختر النهاية الصحيحة!', en: 'Listen carefully & pick the right ending!' },
+    display: `${target.stem}＿`,
+    displayRtl: true,
+    displaySub: { ar: `${target.emoji} ${target.en}`, en: `${target.emoji} ${target.en}` },
+    speakText: target.ar,
+    speakLang: 'ar',
+    autoSpeak: true,
+    visual: { mode: 'emoji', emoji: target.emoji, label: { ar: target.en, en: target.en } },
+    inputKind: 'choice',
+    answer: target.ending,
+    answerDisplay: { ar: `${target.ar} (${target.ending})`, en: `${target.ar} — ${endingMeta[target.ending].label.en}` },
+    choices: shuffle(['ة', 'ه', 'ت'] as const).map((end) => ({
+      value: end,
+      label: endingMeta[end].label,
+      rtl: true,
+    })),
+    hint: endingMeta[target.ending].rule,
+    explanation: {
+      ar: `كلمة «${target.ar}» تنتهي بـ ${endingMeta[target.ending].label.ar}. ${endingMeta[target.ending].rule.ar}`,
+      en: `"${target.ar}" (${target.en}) ends with ${endingMeta[target.ending].label.en}. ${endingMeta[target.ending].rule.en}`,
+    },
+  };
+}
+
+/** 19. Arabic Root & Word Families (عائلة الكلمة والجذر الثلاثي) */
+function genWordFamilies(gl: number): Question {
+  const maxLvl = gl <= 12 ? 1 : gl <= 28 ? 2 : 3;
+  const pool = ROOT_FAMILIES.filter((r) => r.level <= maxLvl);
+  const family = pick(pool);
+  const otherFamilies = ROOT_FAMILIES.filter((r) => r.root !== family.root);
+  const variant = gl <= 10 ? 0 : randInt(0, 1);
+
+  if (variant === 0) {
+    // Given a root + 2 example words, pick which word belongs to the SAME family!
+    const shuffledWords = shuffle([...family.words]);
+    const clue = shuffledWords[0];
+    const target = shuffledWords[1];
+    const distractors = shuffle(otherFamilies.flatMap((f) => f.words)).slice(0, 3);
+    const options = shuffle([target, ...distractors]);
+
+    return {
+      id: uid(),
+      topic: 'word_families',
+      level: getGameLevelTier(gl).level,
+      gameLevel: gl,
+      prompt: { ar: 'أي كلمة من نفس عائلة الجذر؟', en: 'Which word belongs to the same root family?' },
+      display: `${family.root}`,
+      displayRtl: true,
+      displaySub: {
+        ar: `مثل: ${clue.emoji} ${clue.ar} (${family.meaning.ar})`,
+        en: `Clue: ${clue.emoji} ${clue.ar} (${family.meaning.en})`,
+      },
+      speakText: clue.ar,
+      speakLang: 'ar',
+      autoSpeak: true,
+      inputKind: 'choice',
+      answer: target.plain,
+      answerDisplay: { ar: `${target.emoji} ${target.ar}`, en: `${target.emoji} ${target.ar} (${target.en})` },
+      choices: options.map((opt) => ({
+        value: opt.plain,
+        label: { ar: `${opt.emoji} ${opt.ar}`, en: `${opt.emoji} ${opt.ar}` },
+        rtl: true,
+      })),
+      hint: {
+        ar: `ابحث عن الحروف الثلاثة: ${family.letters.join(' ، ')}`,
+        en: `Look for the 3 root letters: ${family.letters.join(' , ')}`,
+      },
+      explanation: {
+        ar: `كلمة «${target.ar}» (${target.en}) من عائلة الجذر (${family.root}) مثل «${clue.ar}»!`,
+        en: `"${target.ar}" (${target.en}) shares the root (${family.root}) with "${clue.ar}"!`,
+      },
+    };
+  }
+
+  // Variant 1: Given 2 sibling words from the same family, pick the 3-letter root!
+  const pair = shuffle([...family.words]).slice(0, 2);
+  const wrongRoots = pickDistractors(otherFamilies, family, 3, (r) => r.root);
+  const options = shuffle([family, ...wrongRoots]);
+
+  return {
+    id: uid(),
+    topic: 'word_families',
+    level: getGameLevelTier(gl).level,
+    gameLevel: gl,
+    prompt: { ar: 'ما هو الجذر الثلاثي المشترك بين الكلمتين؟', en: 'Which 3-letter root do these words share?' },
+    display: `${pair[0].ar}  •  ${pair[1].ar}`,
+    displayRtl: true,
+    displaySub: {
+      ar: `${pair[0].emoji} ${pair[0].en} • ${pair[1].emoji} ${pair[1].en}`,
+      en: `${pair[0].emoji} ${pair[0].en} • ${pair[1].emoji} ${pair[1].en}`,
+    },
+    speakText: `${pair[0].ar} ${pair[1].ar}`,
+    speakLang: 'ar',
+    inputKind: 'choice',
+    answer: family.root,
+    answerDisplay: { ar: family.root, en: `${family.root} (${family.meaning.en})` },
+    choices: options.map((r) => ({
+      value: r.root,
+      label: { ar: r.root, en: r.root },
+      rtl: true,
+    })),
+    hint: {
+      ar: 'احذف الحروف الزائدة في الأول أو الوسط لتجد الحروف الثلاثة المشتركة!',
+      en: 'Find the 3 letters that appear in the SAME order in both words!',
+    },
+    explanation: {
+      ar: `«${pair[0].ar}» و«${pair[1].ar}» يشتركان في الجذر (${family.root}) — معنى: ${family.meaning.ar}.`,
+      en: `"${pair[0].ar}" and "${pair[1].ar}" both grow from root (${family.root}): ${family.meaning.en}.`,
+    },
+  };
+}
+
+/** 20. Demonstratives & Pronouns (هذا / هذه / أنا / نحن / هو / هي) */
+function genPronouns(gl: number): Question {
+  const maxLvl = gl <= 12 ? 1 : gl <= 25 ? 2 : 3;
+  const pool =
+    gl <= 12
+      ? PRONOUN_ITEMS.filter((p) => p.category === 'demonstrative')
+      : PRONOUN_ITEMS.filter((p) => p.level <= maxLvl);
+  const item = pick(pool);
+  const meta = PRONOUN_META[item.answer];
+
+  const choiceKeys: PronounKey[] =
+    item.category === 'demonstrative' && gl <= 18
+      ? ['هَذَا', 'هَذِهِ']
+      : item.category === 'demonstrative'
+      ? ['هَذَا', 'هَذِهِ', 'هُوَ', 'هِيَ']
+      : ['أَنَا', 'نَحْنُ', 'هُوَ', 'هِيَ'];
+
+  return {
+    id: uid(),
+    topic: 'pronouns',
+    level: getGameLevelTier(gl).level,
+    gameLevel: gl,
+    prompt: { ar: 'اختر الكلمة المناسبة لإكمال الجملة!', en: 'Pick the right word to start the sentence!' },
+    display: `＿＿＿ ${item.rest}`,
+    displayRtl: true,
+    displaySub: { ar: `${item.emoji} ${item.en}`, en: `${item.emoji} ${item.en}` },
+    speakText: item.full,
+    speakLang: 'ar',
+    autoSpeak: gl <= 18,
+    visual: { mode: 'emoji', emoji: item.emoji, label: { ar: item.en, en: item.en } },
+    inputKind: 'choice',
+    answer: item.answer,
+    answerDisplay: { ar: `${item.answer} (${item.full})`, en: `${item.answer} (${meta.en})` },
+    choices: shuffle(choiceKeys).map((k) => ({
+      value: k,
+      label: { ar: k, en: `${k} (${PRONOUN_META[k].en})` },
+      rtl: true,
+    })),
+    hint: meta.rule,
+    explanation: {
+      ar: `نقول: «${item.full}». ${meta.rule.ar}.`,
+      en: `We say: "${item.full}" (${item.en}). ${meta.rule.en}.`,
+    },
+  };
+}
+
 export function generateQuestion(topic: TopicId, gameLevel = 1): Question {
   const gl = Math.max(1, Math.min(50, gameLevel));
   if (topic === 'mixed') {
     const easyPool: Array<Exclude<TopicId, 'mixed'>> = [
       'alphabet_sound',
+      'look_alikes',
       'harakat',
       'picture_word',
       'build_word',
       'missing_letter',
       'letter_forms',
       'sun_moon',
+      'taa_haa',
+      'pronouns',
       'arabic_numbers',
     ];
     const fullPool: Array<Exclude<TopicId, 'mixed'>> = [
@@ -997,6 +1559,7 @@ export function generateQuestion(topic: TopicId, gameLevel = 1): Question {
       'tanween',
       'shadda',
       'syllables',
+      'word_families',
       'opposite_words',
       'reading_match',
       'sentence_order',
@@ -1009,6 +1572,8 @@ export function generateQuestion(topic: TopicId, gameLevel = 1): Question {
       return genAlphabetSound(gl);
     case 'letter_forms':
       return genLetterForms(gl);
+    case 'look_alikes':
+      return genLookAlikes(gl);
     case 'harakat':
       return genHarakat(gl);
     case 'madd_long':
@@ -1029,6 +1594,12 @@ export function generateQuestion(topic: TopicId, gameLevel = 1): Question {
       return genSyllables(gl);
     case 'sun_moon':
       return genSunMoon(gl);
+    case 'taa_haa':
+      return genTaaHaa(gl);
+    case 'word_families':
+      return genWordFamilies(gl);
+    case 'pronouns':
+      return genPronouns(gl);
     case 'opposite_words':
       return genOpposites(gl);
     case 'reading_match':
@@ -1040,13 +1611,42 @@ export function generateQuestion(topic: TopicId, gameLevel = 1): Question {
   }
 }
 
-export function generateGameLevelSession(topic: TopicId, gameLevel: number): Question[] {
+const ALL_WORLD_LIST: Array<Exclude<TopicId, 'mixed'>> = [
+  'alphabet_sound',
+  'letter_forms',
+  'look_alikes',
+  'harakat',
+  'madd_long',
+  'tanween',
+  'shadda',
+  'picture_word',
+  'missing_letter',
+  'build_word',
+  'connect_letters',
+  'syllables',
+  'sun_moon',
+  'taa_haa',
+  'word_families',
+  'pronouns',
+  'opposite_words',
+  'reading_match',
+  'sentence_order',
+  'arabic_numbers',
+];
+
+export function generateGameLevelSession(
+  topic: TopicId,
+  gameLevel: number,
+  srsQueue: SrsItem[] = []
+): Question[] {
   const count = getQuestionsPerGameLevel(gameLevel);
   const qs: Question[] = [];
   const usedDisplays = new Set<string>();
+  const shouldInject = gameLevel >= 4 && topic !== 'mixed' && count >= 5;
+  const targetMainCount = shouldInject ? count - 1 : count;
   let attempts = 0;
 
-  while (qs.length < count && attempts < count * 5) {
+  while (qs.length < targetMainCount && attempts < count * 5) {
     attempts++;
     const q = generateQuestion(topic, gameLevel);
     const sig = `${q.topic}:${q.display}:${q.answer}`;
@@ -1054,6 +1654,34 @@ export function generateGameLevelSession(topic: TopicId, gameLevel: number): Que
     usedDisplays.add(sig);
     qs.push(q);
   }
+
+  // Inject 1 due Leitner SRS review item OR 1 interleaved spiral question from another world (levels >= 4)
+  if (shouldInject) {
+    const now = Date.now();
+    const due = srsQueue
+      .filter((item) => item.nextReviewAt <= now)
+      .sort((a, b) => a.box - b.box || a.nextReviewAt - b.nextReviewAt);
+    const insertAt = Math.max(1, Math.min(qs.length, qs.length - 1));
+
+    if (due.length > 0) {
+      const reviewQ: Question = {
+        ...due[0].question,
+        id: uid(),
+        metaBadge: 'review',
+      };
+      qs.splice(insertAt, 0, reviewQ);
+    } else {
+      const otherTopics = ALL_WORLD_LIST.filter((t) => t !== topic);
+      const spiralTopic = pick(otherTopics);
+      const spiralLevel = Math.max(1, gameLevel - 2);
+      const spiralQ: Question = {
+        ...generateQuestion(spiralTopic, spiralLevel),
+        metaBadge: 'spiral',
+      };
+      qs.splice(insertAt, 0, spiralQ);
+    }
+  }
+
   return qs;
 }
 

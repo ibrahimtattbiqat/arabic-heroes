@@ -286,6 +286,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         preferences: { ...def.preferences, ...(parsed.preferences || {}), langDefaultV2: true },
         worldLevels: parsed.worldLevels ?? {},
         topicStats: parsed.topicStats ?? {},
+        srsQueue: Array.isArray(parsed.srsQueue) ? parsed.srsQueue : [],
         customVoices: Array.isArray(parsed.customVoices) ? parsed.customVoices.slice(0, 3) : [],
       };
       setProgress(merged);

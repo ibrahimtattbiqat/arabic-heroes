@@ -1,8 +1,28 @@
 import { BADGES } from './badges';
 import { getCoinsForLevelComplete, getStarsForAccuracy } from './rewards';
-import { MistakeItem, Question, SessionRecord, TopicId, UserProgress } from './types';
+import { MistakeItem, Question, SessionRecord, SrsItem, TopicId, UserProgress } from './types';
 
 export const STORAGE_KEY = 'arabic_heroes_progress_v1';
+
+/** Leitner SRS box intervals in milliseconds (boxes 1..5) */
+export const SRS_INTERVALS_MS: Record<1 | 2 | 3 | 4 | 5, number> = {
+  1: 10 * 60 * 1000, // 10 minutes
+  2: 24 * 60 * 60 * 1000, // 1 day
+  3: 3 * 24 * 60 * 60 * 1000, // 3 days
+  4: 7 * 24 * 60 * 60 * 1000, // 7 days
+  5: 14 * 24 * 60 * 60 * 1000, // 14 days
+};
+
+export function makeSrsKey(question: Question): string {
+  return `${question.topic}:${question.answer}:${question.display.slice(0, 24)}`;
+}
+
+export function getDueSrsItems(progress: UserProgress, now = Date.now()): SrsItem[] {
+  const queue = Array.isArray(progress.srsQueue) ? progress.srsQueue : [];
+  return queue
+    .filter((item) => item && typeof item.nextReviewAt === 'number' && item.nextReviewAt <= now)
+    .sort((a, b) => a.box - b.box || a.nextReviewAt - b.nextReviewAt);
+}
 
 export function getTodayKey(): string {
   const now = new Date();
@@ -49,6 +69,7 @@ export function createDefaultProgress(): UserProgress {
     topicStats: {},
     unlockedBadges: [],
     mistakes: [],
+    srsQueue: [],
     sessions: [],
     preferences: {
       lang: 'en',
@@ -100,6 +121,7 @@ export function loadProgress(): UserProgress {
       topicStats: parsed.topicStats ?? {},
       unlockedBadges: Array.isArray(parsed.unlockedBadges) ? parsed.unlockedBadges : [],
       mistakes: Array.isArray(parsed.mistakes) ? parsed.mistakes : [],
+      srsQueue: Array.isArray(parsed.srsQueue) ? parsed.srsQueue : [],
       sessions: Array.isArray(parsed.sessions) ? parsed.sessions : [],
       preferences: prefs,
     };
@@ -172,6 +194,42 @@ export function applyAnswerToProgress(
     ].slice(0, 40);
   }
 
+  // Leitner Spaced Repetition queue (boxes 1..5)
+  const now = Date.now();
+  const srsKey = makeSrsKey(question);
+  const existingQueue = Array.isArray(prev.srsQueue) ? prev.srsQueue : [];
+  const existingIdx = existingQueue.findIndex((item) => item.key === srsKey);
+  let srsQueue: SrsItem[] = [...existingQueue];
+  if (!isCorrect) {
+    const prevWrong = existingIdx >= 0 ? existingQueue[existingIdx].wrongCount : 0;
+    const cleanQ: Question = { ...question, metaBadge: undefined };
+    const updatedItem: SrsItem = {
+      key: srsKey,
+      question: cleanQ,
+      box: 1,
+      nextReviewAt: now + SRS_INTERVALS_MS[1],
+      lastSeenAt: now,
+      wrongCount: prevWrong + 1,
+    };
+    if (existingIdx >= 0) {
+      srsQueue[existingIdx] = updatedItem;
+    } else {
+      srsQueue = [updatedItem, ...srsQueue];
+    }
+    srsQueue = srsQueue
+      .sort((a, b) => a.box - b.box || a.nextReviewAt - b.nextReviewAt)
+      .slice(0, 60);
+  } else if (existingIdx >= 0) {
+    const cur = existingQueue[existingIdx];
+    const nextBox = Math.min(5, cur.box + 1) as 1 | 2 | 3 | 4 | 5;
+    srsQueue[existingIdx] = {
+      ...cur,
+      box: nextBox,
+      nextReviewAt: now + SRS_INTERVALS_MS[nextBox],
+      lastSeenAt: now,
+    };
+  }
+
   const xpGain = isCorrect ? 8 + question.level * 2 : 2;
   const coinGain = isCorrect ? 4 + (currentStreak >= 3 ? 3 : 0) : 0;
 
@@ -188,6 +246,9 @@ export function applyAnswerToProgress(
     question.topic === 'reading_match' ||
     question.topic === 'sentence_order' ||
     question.topic === 'sun_moon' ||
+    question.topic === 'taa_haa' ||
+    question.topic === 'word_families' ||
+    question.topic === 'pronouns' ||
     question.topic === 'opposite_words';
 
   const nextQuests = isCorrect
@@ -215,6 +276,7 @@ export function applyAnswerToProgress(
       [question.topic]: nextTopic,
     },
     mistakes,
+    srsQueue,
   };
 
   const newlyUnlocked = evaluateNewBadges(nextBase);

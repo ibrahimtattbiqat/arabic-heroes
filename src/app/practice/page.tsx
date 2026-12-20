@@ -31,6 +31,7 @@ import {
   speakArabic,
 } from '@/lib/audio';
 import { AVATARS } from '@/lib/rewards';
+import { getDueSrsItems } from '@/lib/storage';
 import { GAME_WORLD_IDS, TOPICS, TOTAL_GAME_LEVELS } from '@/lib/topics';
 import { Question, TopicId } from '@/lib/types';
 
@@ -137,21 +138,27 @@ function PracticeContent() {
       setSummaryData({ earnedStars: 0, earnedCoins: 0, newRecord: false });
 
       if (isReviewMode) {
+        const dueSrs = getDueSrsItems(progress).slice(0, 8);
         const pending = progress.mistakes.filter((m) => !m.resolved).slice(0, 8);
-        setReviewIds(pending.map((m) => m.id));
-        setQuestions(
-          pending.length > 0
-            ? pending.map((m) => m.question)
-            : generateGameLevelSession('mixed', 1)
-        );
+        if (dueSrs.length > 0) {
+          setReviewIds([]);
+          setQuestions(dueSrs.map((item) => ({ ...item.question, metaBadge: 'review' as const })));
+        } else {
+          setReviewIds(pending.map((m) => m.id));
+          setQuestions(
+            pending.length > 0
+              ? pending.map((m) => ({ ...m.question, metaBadge: 'review' as const }))
+              : generateGameLevelSession('mixed', 1)
+          );
+        }
       } else if (isSpeedMode) {
         setSecondsLeft(60);
         setQuestions(Array.from({ length: 40 }, () => generateQuestion(topicId, 5)));
       } else {
-        setQuestions(generateGameLevelSession(topicId, levelToPlay));
+        setQuestions(generateGameLevelSession(topicId, levelToPlay, progress.srsQueue));
       }
     },
-    [isReviewMode, isSpeedMode, progress.mistakes, topicId]
+    [isReviewMode, isSpeedMode, progress, topicId]
   );
 
   useEffect(() => {
@@ -456,8 +463,18 @@ function PracticeContent() {
             >
               {avatar.emoji}
             </span>
-            <span className="text-xs sm:text-sm font-black text-slate-600">
-              {currentQ.prompt[lang]}
+            <span className="text-xs sm:text-sm font-black text-slate-600 flex flex-wrap items-center gap-1.5">
+              {currentQ.metaBadge === 'review' && (
+                <span className="inline-flex items-center rounded-full bg-amber-100 border border-amber-300 px-2 py-0.5 text-[10px] font-black text-amber-800">
+                  {lang === 'ar' ? '🔄 مراجعة' : '🔄 Review'}
+                </span>
+              )}
+              {currentQ.metaBadge === 'spiral' && (
+                <span className="inline-flex items-center rounded-full bg-skyfun-100 border border-skyfun-300 px-2 py-0.5 text-[10px] font-black text-skyfun-800">
+                  {lang === 'ar' ? '🎲 مزيج' : '🎲 Mix'}
+                </span>
+              )}
+              <span>{currentQ.prompt[lang]}</span>
             </span>
           </div>
 
@@ -506,7 +523,10 @@ function PracticeContent() {
             </div>
           )}
 
-          {currentQ.visual && currentQ.visual.mode !== 'letter_card' && currentQ.visual.mode !== 'harakat' && currentQ.visual.mode !== 'emoji' && (
+          {currentQ.visual &&
+            !['letter_card', 'harakat', 'emoji', 'word_highlight', 'syllable_chop', 'minimal_pair'].includes(
+              currentQ.visual.mode
+            ) && (
             <div
               dir={currentQ.displayRtl ? 'rtl' : 'ltr'}
               className="text-center font-arabic text-3xl sm:text-4xl font-black text-slate-900 leading-snug"

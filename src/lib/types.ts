@@ -5,6 +5,7 @@ export type TopicId =
   | 'mixed'
   | 'alphabet_sound'
   | 'letter_forms'
+  | 'look_alikes'
   | 'harakat'
   | 'madd_long'
   | 'tanween'
@@ -15,6 +16,9 @@ export type TopicId =
   | 'connect_letters'
   | 'syllables'
   | 'sun_moon'
+  | 'taa_haa'
+  | 'word_families'
+  | 'pronouns'
   | 'opposite_words'
   | 'reading_match'
   | 'sentence_order'
@@ -26,12 +30,28 @@ export interface BilingualText {
 }
 
 export interface ArabicVisual {
-  mode: 'letter_card' | 'forms' | 'harakat' | 'emoji' | 'sun_moon' | 'connect' | 'number' | 'syllables';
+  mode:
+    | 'letter_card'
+    | 'forms'
+    | 'harakat'
+    | 'emoji'
+    | 'sun_moon'
+    | 'connect'
+    | 'number'
+    | 'syllables'
+    | 'syllable_chop'
+    | 'word_highlight'
+    | 'minimal_pair';
   emoji?: string;
   letter?: string;
   forms?: { isolated: string; initial: string; medial: string; final: string };
   highlightForm?: 'isolated' | 'initial' | 'medial' | 'final';
   parts?: string[];
+  syllableTypes?: Array<'open' | 'sakin' | 'madd' | 'shadda'>;
+  wordPlain?: string;
+  highlightIndex?: number;
+  pairA?: { ar: string; label?: string; emoji?: string };
+  pairB?: { ar: string; label?: string; emoji?: string };
   label?: BilingualText;
   isSun?: boolean;
   harakaLabel?: BilingualText;
@@ -69,6 +89,8 @@ export interface Question {
   tileBank?: string[];
   hint: BilingualText;
   explanation: BilingualText;
+  /** Optional subtle tag (e.g., due SRS review or spiral mix) */
+  metaBadge?: 'review' | 'spiral';
 }
 
 export interface TopicMeta {
@@ -90,6 +112,15 @@ export interface MistakeItem {
   userAnswer: string;
   timestamp: number;
   resolved: boolean;
+}
+
+export interface SrsItem {
+  key: string;
+  question: Question;
+  box: 1 | 2 | 3 | 4 | 5;
+  nextReviewAt: number;
+  lastSeenAt: number;
+  wrongCount: number;
 }
 
 export interface TopicStat {
@@ -160,6 +191,7 @@ export interface UserProgress {
   topicStats: Partial<Record<Exclude<TopicId, 'mixed'>, TopicStat>>;
   unlockedBadges: string[];
   mistakes: MistakeItem[];
+  srsQueue: SrsItem[];
   sessions: SessionRecord[];
   preferences: {
     lang: Lang;

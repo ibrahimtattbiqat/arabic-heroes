@@ -21,6 +21,7 @@ import {
   getPlayerLevelFromXp,
   getWorldTotalStars,
 } from '@/lib/rewards';
+import { getDueSrsItems } from '@/lib/storage';
 import {
   FEATURED_WORLD_IDS,
   GAME_WORLD_IDS,
@@ -48,6 +49,7 @@ export default function HomePage() {
 
   const extraWorlds = GAME_WORLD_IDS.filter((id) => !FEATURED_WORLD_IDS.includes(id));
   const visibleWorlds = showMoreWorlds ? GAME_WORLD_IDS : FEATURED_WORLD_IDS;
+  const dueCount = getDueSrsItems(progress).length;
 
   const handleClaim = () => {
     const urls = progress.customVoices.map((v) => v.dataUrl);
@@ -226,13 +228,25 @@ export default function HomePage() {
 
       {/* Main Worlds Grid */}
       <section className="space-y-2.5">
-        <div className="flex items-center justify-between px-1">
+        <div className="flex items-center justify-between gap-2 px-1">
           <h2 className="text-base font-black text-slate-900">
             {lang === 'ar' ? 'عوالم اللعب (50 مستوى لكل عالم)' : 'Play Worlds (50 Levels Each)'}
           </h2>
-          <Link href="/trace" className="text-xs font-extrabold text-brand-700 hover:underline">
-            {lang === 'ar' ? 'كتابة الحروف ✍️' : 'Tracepad ✍️'}
-          </Link>
+          <div className="flex items-center gap-2 shrink-0">
+            {dueCount > 0 && (
+              <Link
+                href="/practice?mode=review&topic=mixed"
+                onClick={() => playTapSound(sound)}
+                className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-50 px-2.5 py-1 text-[11px] font-black text-amber-800 shadow-sm active:scale-95 transition"
+              >
+                <span>🔄</span>
+                <span>{lang === 'ar' ? `مراجعة (${dueCount})` : `Due Review (${dueCount})`}</span>
+              </Link>
+            )}
+            <Link href="/trace" className="text-xs font-extrabold text-brand-700 hover:underline">
+              {lang === 'ar' ? 'كتابة الحروف ✍️' : 'Tracepad ✍️'}
+            </Link>
+          </div>
         </div>
 
         <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 sm:gap-3">

@@ -450,3 +450,600 @@ export function getContextualForm(plainLetters: string[], idx: number): string {
   if (!prevConnects && selfConnects) return info.forms.initial;
   return info.forms.isolated;
 }
+
+/**
+ * Determine a letter's positional form inside a plain Arabic word.
+ */
+export function getPositionKeyInWord(plainLetters: string[], idx: number): 'isolated' | 'initial' | 'medial' | 'final' {
+  const ch = plainLetters[idx];
+  const info = getLetterByChar(ch);
+  if (!info) return 'isolated';
+  const prev = idx > 0 ? plainLetters[idx - 1] : null;
+  const prevConnects = prev !== null && !NON_JOINING_SET.has(prev);
+  const next = idx < plainLetters.length - 1 ? plainLetters[idx + 1] : null;
+  const selfConnects = !info.nonJoining && next !== null;
+
+  if (prevConnects && selfConnects) return 'medial';
+  if (prevConnects && !selfConnects) return 'final';
+  if (!prevConnects && selfConnects) return 'initial';
+  return 'isolated';
+}
+
+/**
+ * Split a vowelized Arabic word into base-letter clusters (base char + attached harakat).
+ */
+export function splitVowelizedClusters(vowelized: string): string[] {
+  const clusters: string[] = [];
+  for (const ch of Array.from(vowelized)) {
+    if (/[\u064B-\u065F\u0670]/.test(ch)) {
+      if (clusters.length > 0) clusters[clusters.length - 1] += ch;
+    } else if (ch !== ' ') {
+      clusters.push(ch);
+    }
+  }
+  return clusters;
+}
+
+/**
+ * Gradual Tashkeel fading for reading fluency (Transparent -> Deep Orthography).
+ * Lv 1..25: full harakat
+ * Lv 26..38: partial fading (keeps shadda + tanween, fades alternating words' simple vowels)
+ * Lv 39..50: unvoweled fluency
+ */
+export function fadeTashkeel(text: string, gameLevel: number): string {
+  if (gameLevel <= 25) return text;
+  if (gameLevel >= 39) return stripHarakat(text);
+  // Partial fading: keep shadda (ّ) & tanween (ً ٍ ٌ) and keep vowels on alternating words
+  return text
+    .split(' ')
+    .map((word, idx) => {
+      if (idx % 2 === 0) {
+        // Drop fatha/kasra/damma/sukun, preserve shadda and tanween endings
+        return word.replace(/[\u064E\u064F\u0650\u0652]/g, '');
+      }
+      return word;
+    })
+    .join(' ');
+}
+
+// ============================================================================
+// 1. REAL ARABIC SYLLABLE DECOMPOSITIONS (Al-Maqta Al-Sakin & Madd + Mamdood)
+// ============================================================================
+
+export type SyllableType = 'open' | 'sakin' | 'madd' | 'shadda';
+
+export interface SyllableWord {
+  ar: string;
+  plain: string;
+  en: string;
+  emoji: string;
+  syllables: string[];
+  types: SyllableType[];
+  level: 1 | 2 | 3;
+}
+
+export const SYLLABLE_WORDS: SyllableWord[] = [
+  // Open CV syllables (foundational)
+  { ar: 'أَسَد', plain: 'أسد', en: 'Lion', emoji: '🦁', syllables: ['أَ', 'سَ', 'د'], types: ['open', 'open', 'open'], level: 1 },
+  { ar: 'جَمَل', plain: 'جمل', en: 'Camel', emoji: '🐪', syllables: ['جَ', 'مَ', 'ل'], types: ['open', 'open', 'open'], level: 1 },
+  { ar: 'قَمَر', plain: 'قمر', en: 'Moon', emoji: '🌙', syllables: ['قَ', 'مَ', 'ر'], types: ['open', 'open', 'open'], level: 1 },
+  { ar: 'قَلَم', plain: 'قلم', en: 'Pen', emoji: '✏️', syllables: ['قَ', 'لَ', 'م'], types: ['open', 'open', 'open'], level: 1 },
+  { ar: 'وَلَد', plain: 'ولد', en: 'Boy', emoji: '🧒', syllables: ['وَ', 'لَ', 'د'], types: ['open', 'open', 'open'], level: 1 },
+  { ar: 'عِنَب', plain: 'عنب', en: 'Grapes', emoji: '🍇', syllables: ['عِ', 'نَ', 'ب'], types: ['open', 'open', 'open'], level: 1 },
+  { ar: 'عَسَل', plain: 'عسل', en: 'Honey', emoji: '🍯', syllables: ['عَ', 'سَ', 'ل'], types: ['open', 'open', 'open'], level: 1 },
+  { ar: 'لَبَن', plain: 'لبن', en: 'Milk', emoji: '🥛', syllables: ['لَ', 'بَ', 'ن'], types: ['open', 'open', 'open'], level: 1 },
+  { ar: 'جَزَر', plain: 'جزر', en: 'Carrot', emoji: '🥕', syllables: ['جَ', 'زَ', 'ر'], types: ['open', 'open', 'open'], level: 1 },
+  { ar: 'جَبَل', plain: 'جبل', en: 'Mountain', emoji: '⛰️', syllables: ['جَ', 'بَ', 'ل'], types: ['open', 'open', 'open'], level: 1 },
+  { ar: 'مَطَر', plain: 'مطر', en: 'Rain', emoji: '🌧️', syllables: ['مَ', 'طَ', 'ر'], types: ['open', 'open', 'open'], level: 1 },
+  { ar: 'حَجَر', plain: 'حجر', en: 'Stone', emoji: '🪨', syllables: ['حَ', 'جَ', 'ر'], types: ['open', 'open', 'open'], level: 1 },
+  { ar: 'طَبَق', plain: 'طبق', en: 'Plate', emoji: '🍽️', syllables: ['طَ', 'بَ', 'ق'], types: ['open', 'open', 'open'], level: 1 },
+  { ar: 'قَدَم', plain: 'قدم', en: 'Foot', emoji: '🦶', syllables: ['قَ', 'دَ', 'م'], types: ['open', 'open', 'open'], level: 1 },
+  { ar: 'سَمَكَة', plain: 'سمكة', en: 'Fish', emoji: '🐟', syllables: ['سَ', 'مَ', 'كَ', 'ة'], types: ['open', 'open', 'open', 'open'], level: 2 },
+  { ar: 'شَجَرَة', plain: 'شجرة', en: 'Tree', emoji: '🌳', syllables: ['شَ', 'جَ', 'رَ', 'ة'], types: ['open', 'open', 'open', 'open'], level: 2 },
+  { ar: 'بَقَرَة', plain: 'بقرة', en: 'Cow', emoji: '🐮', syllables: ['بَ', 'قَ', 'رَ', 'ة'], types: ['open', 'open', 'open', 'open'], level: 2 },
+  { ar: 'وَرَقَة', plain: 'ورقة', en: 'Leaf', emoji: '🍃', syllables: ['وَ', 'رَ', 'قَ', 'ة'], types: ['open', 'open', 'open', 'open'], level: 2 },
+
+  // Al-Maqta Al-Sakin (consonant + sukun)
+  { ar: 'بَيْت', plain: 'بيت', en: 'House', emoji: '🏠', syllables: ['بَيْ', 'ت'], types: ['sakin', 'open'], level: 1 },
+  { ar: 'قَلْب', plain: 'قلب', en: 'Heart', emoji: '❤️', syllables: ['قَلْ', 'ب'], types: ['sakin', 'open'], level: 1 },
+  { ar: 'شَمْس', plain: 'شمس', en: 'Sun', emoji: '☀️', syllables: ['شَمْ', 'س'], types: ['sakin', 'open'], level: 1 },
+  { ar: 'كَلْب', plain: 'كلب', en: 'Dog', emoji: '🐶', syllables: ['كَلْ', 'ب'], types: ['sakin', 'open'], level: 1 },
+  { ar: 'قِرْد', plain: 'قرد', en: 'Monkey', emoji: '🐵', syllables: ['قِرْ', 'د'], types: ['sakin', 'open'], level: 1 },
+  { ar: 'بَحْر', plain: 'بحر', en: 'Sea', emoji: '🌊', syllables: ['بَحْ', 'ر'], types: ['sakin', 'open'], level: 1 },
+  { ar: 'نَهْر', plain: 'نهر', en: 'River', emoji: '🏞️', syllables: ['نَهْ', 'ر'], types: ['sakin', 'open'], level: 1 },
+  { ar: 'ثَلْج', plain: 'ثلج', en: 'Snow', emoji: '❄️', syllables: ['ثَلْ', 'ج'], types: ['sakin', 'open'], level: 1 },
+  { ar: 'بَرْق', plain: 'برق', en: 'Lightning', emoji: '⚡', syllables: ['بَرْ', 'ق'], types: ['sakin', 'open'], level: 1 },
+  { ar: 'خُبْز', plain: 'خبز', en: 'Bread', emoji: '🍞', syllables: ['خُبْ', 'ز'], types: ['sakin', 'open'], level: 1 },
+  { ar: 'تَمْر', plain: 'تمر', en: 'Dates', emoji: '🌴', syllables: ['تَمْ', 'ر'], types: ['sakin', 'open'], level: 1 },
+  { ar: 'مَوْز', plain: 'موز', en: 'Banana', emoji: '🍌', syllables: ['مَوْ', 'ز'], types: ['sakin', 'open'], level: 1 },
+  { ar: 'بَيْض', plain: 'بيض', en: 'Egg', emoji: '🥚', syllables: ['بَيْ', 'ض'], types: ['sakin', 'open'], level: 1 },
+  { ar: 'جُبْن', plain: 'جبن', en: 'Cheese', emoji: '🧀', syllables: ['جُبْ', 'ن'], types: ['sakin', 'open'], level: 1 },
+  { ar: 'عَيْن', plain: 'عين', en: 'Eye', emoji: '👁️', syllables: ['عَيْ', 'ن'], types: ['sakin', 'open'], level: 1 },
+  { ar: 'أَنْف', plain: 'أنف', en: 'Nose', emoji: '👃', syllables: ['أَنْ', 'ف'], types: ['sakin', 'open'], level: 1 },
+  { ar: 'رَأْس', plain: 'رأس', en: 'Head', emoji: '🙂', syllables: ['رَأْ', 'س'], types: ['sakin', 'open'], level: 1 },
+  { ar: 'شَعْر', plain: 'شعر', en: 'Hair', emoji: '💇', syllables: ['شَعْ', 'ر'], types: ['sakin', 'open'], level: 1 },
+  { ar: 'ظَرْف', plain: 'ظرف', en: 'Envelope', emoji: '✉️', syllables: ['ظَرْ', 'ف'], types: ['sakin', 'open'], level: 1 },
+  { ar: 'حَرْف', plain: 'حرف', en: 'Letter', emoji: '🔤', syllables: ['حَرْ', 'ف'], types: ['sakin', 'open'], level: 1 },
+  { ar: 'رَسْم', plain: 'رسم', en: 'Drawing', emoji: '🎨', syllables: ['رَسْ', 'م'], types: ['sakin', 'open'], level: 1 },
+  { ar: 'لَيْل', plain: 'ليل', en: 'Night', emoji: '🌃', syllables: ['لَيْ', 'ل'], types: ['sakin', 'open'], level: 1 },
+  { ar: 'يَوْم', plain: 'يوم', en: 'Day', emoji: '🌞', syllables: ['يَوْ', 'م'], types: ['sakin', 'open'], level: 1 },
+  { ar: 'صَقْر', plain: 'صقر', en: 'Falcon', emoji: '🦅', syllables: ['صَقْ', 'ر'], types: ['sakin', 'open'], level: 1 },
+  { ar: 'بِنْت', plain: 'بنت', en: 'Girl', emoji: '👧', syllables: ['بِنْ', 'ت'], types: ['sakin', 'open'], level: 1 },
+  { ar: 'أُخْت', plain: 'أخت', en: 'Sister', emoji: '👧', syllables: ['أُخْ', 'ت'], types: ['sakin', 'open'], level: 1 },
+  { ar: 'طِفْل', plain: 'طفل', en: 'Child', emoji: '👶', syllables: ['طِفْ', 'ل'], types: ['sakin', 'open'], level: 1 },
+  { ar: 'كَعْك', plain: 'كعك', en: 'Cake', emoji: '🎂', syllables: ['كَعْ', 'ك'], types: ['sakin', 'open'], level: 1 },
+  { ar: 'ثَوْب', plain: 'ثوب', en: 'Dress / Thobe', emoji: '👗', syllables: ['ثَوْ', 'ب'], types: ['sakin', 'open'], level: 1 },
+  { ar: 'أَرْنَب', plain: 'أرنب', en: 'Rabbit', emoji: '🐰', syllables: ['أَرْ', 'نَ', 'ب'], types: ['sakin', 'open', 'open'], level: 2 },
+  { ar: 'ثَعْلَب', plain: 'ثعلب', en: 'Fox', emoji: '🦊', syllables: ['ثَعْ', 'لَ', 'ب'], types: ['sakin', 'open', 'open'], level: 2 },
+  { ar: 'ضِفْدَع', plain: 'ضفدع', en: 'Frog', emoji: '🐸', syllables: ['ضِفْ', 'دَ', 'ع'], types: ['sakin', 'open', 'open'], level: 2 },
+  { ar: 'دَفْتَر', plain: 'دفتر', en: 'Notebook', emoji: '📓', syllables: ['دَفْ', 'تَ', 'ر'], types: ['sakin', 'open', 'open'], level: 2 },
+  { ar: 'مَسْجِد', plain: 'مسجد', en: 'Mosque', emoji: '🕌', syllables: ['مَسْ', 'جِ', 'د'], types: ['sakin', 'open', 'open'], level: 2 },
+  { ar: 'مَلْعَب', plain: 'ملعب', en: 'Playground', emoji: '🏟️', syllables: ['مَلْ', 'عَ', 'ب'], types: ['sakin', 'open', 'open'], level: 2 },
+  { ar: 'نَجْمَة', plain: 'نجمة', en: 'Star', emoji: '⭐', syllables: ['نَجْ', 'مَ', 'ة'], types: ['sakin', 'open', 'open'], level: 2 },
+  { ar: 'نَحْلَة', plain: 'نحلة', en: 'Bee', emoji: '🐝', syllables: ['نَحْ', 'لَ', 'ة'], types: ['sakin', 'open', 'open'], level: 2 },
+  { ar: 'نَمْلَة', plain: 'نملة', en: 'Ant', emoji: '🐜', syllables: ['نَمْ', 'لَ', 'ة'], types: ['sakin', 'open', 'open'], level: 2 },
+  { ar: 'وَرْدَة', plain: 'وردة', en: 'Flower', emoji: '🌸', syllables: ['وَرْ', 'دَ', 'ة'], types: ['sakin', 'open', 'open'], level: 2 },
+  { ar: 'مَدْرَسَة', plain: 'مدرسة', en: 'School', emoji: '🏫', syllables: ['مَدْ', 'رَ', 'سَ', 'ة'], types: ['sakin', 'open', 'open', 'open'], level: 3 },
+  { ar: 'مِسْطَرَة', plain: 'مسطرة', en: 'Ruler', emoji: '📏', syllables: ['مِسْ', 'طَ', 'رَ', 'ة'], types: ['sakin', 'open', 'open', 'open'], level: 3 },
+
+  // Madd + Mamdood (long vowel syllables)
+  { ar: 'بَاب', plain: 'باب', en: 'Door', emoji: '🚪', syllables: ['بَا', 'ب'], types: ['madd', 'open'], level: 1 },
+  { ar: 'نَار', plain: 'نار', en: 'Fire', emoji: '🔥', syllables: ['نَا', 'ر'], types: ['madd', 'open'], level: 1 },
+  { ar: 'تَاج', plain: 'تاج', en: 'Crown', emoji: '👑', syllables: ['تَا', 'ج'], types: ['madd', 'open'], level: 1 },
+  { ar: 'فِيل', plain: 'فيل', en: 'Elephant', emoji: '🐘', syllables: ['فِي', 'ل'], types: ['madd', 'open'], level: 1 },
+  { ar: 'دِيك', plain: 'ديك', en: 'Rooster', emoji: '🐓', syllables: ['دِي', 'ك'], types: ['madd', 'open'], level: 1 },
+  { ar: 'تِين', plain: 'تين', en: 'Fig', emoji: '🫐', syllables: ['تِي', 'ن'], types: ['madd', 'open'], level: 1 },
+  { ar: 'حُوت', plain: 'حوت', en: 'Whale', emoji: '🐳', syllables: ['حُو', 'ت'], types: ['madd', 'open'], level: 1 },
+  { ar: 'كُوب', plain: 'كوب', en: 'Cup', emoji: '🥤', syllables: ['كُو', 'ب'], types: ['madd', 'open'], level: 1 },
+  { ar: 'فُول', plain: 'فول', en: 'Beans', emoji: '🫘', syllables: ['فُو', 'ل'], types: ['madd', 'open'], level: 1 },
+  { ar: 'تُوت', plain: 'توت', en: 'Berry', emoji: '🍓', syllables: ['تُو', 'ت'], types: ['madd', 'open'], level: 1 },
+  { ar: 'كِتَاب', plain: 'كتاب', en: 'Book', emoji: '📖', syllables: ['كِ', 'تَا', 'ب'], types: ['open', 'madd', 'open'], level: 2 },
+  { ar: 'حِصَان', plain: 'حصان', en: 'Horse', emoji: '🐴', syllables: ['حِ', 'صَا', 'ن'], types: ['open', 'madd', 'open'], level: 2 },
+  { ar: 'غَزَال', plain: 'غزال', en: 'Deer', emoji: '🦌', syllables: ['غَ', 'زَا', 'ل'], types: ['open', 'madd', 'open'], level: 2 },
+  { ar: 'قِطَار', plain: 'قطار', en: 'Train', emoji: '🚆', syllables: ['قِ', 'طَا', 'ر'], types: ['open', 'madd', 'open'], level: 2 },
+  { ar: 'قَارِب', plain: 'قارب', en: 'Boat', emoji: '⛵', syllables: ['قَا', 'رِ', 'ب'], types: ['madd', 'open', 'open'], level: 2 },
+  { ar: 'خَرُوف', plain: 'خروف', en: 'Sheep', emoji: '🐑', syllables: ['خَ', 'رُو', 'ف'], types: ['open', 'madd', 'open'], level: 2 },
+  { ar: 'عَصِير', plain: 'عصير', en: 'Juice', emoji: '🧃', syllables: ['عَ', 'صِي', 'ر'], types: ['open', 'madd', 'open'], level: 2 },
+  { ar: 'سَرِير', plain: 'سرير', en: 'Bed', emoji: '🛏️', syllables: ['سَ', 'رِي', 'ر'], types: ['open', 'madd', 'open'], level: 2 },
+  { ar: 'قَمِيص', plain: 'قميص', en: 'Shirt', emoji: '👕', syllables: ['قَ', 'مِي', 'ص'], types: ['open', 'madd', 'open'], level: 2 },
+  { ar: 'سَاعَة', plain: 'ساعة', en: 'Clock', emoji: '⏰', syllables: ['سَا', 'عَ', 'ة'], types: ['madd', 'open', 'open'], level: 2 },
+  { ar: 'غَابَة', plain: 'غابة', en: 'Forest', emoji: '🌲', syllables: ['غَا', 'بَ', 'ة'], types: ['madd', 'open', 'open'], level: 2 },
+  { ar: 'بُومَة', plain: 'بومة', en: 'Owl', emoji: '🦉', syllables: ['بُو', 'مَ', 'ة'], types: ['madd', 'open', 'open'], level: 2 },
+
+  // Combined Sakin + Madd (mastery level!)
+  { ar: 'مِفْتَاح', plain: 'مفتاح', en: 'Key', emoji: '🔑', syllables: ['مِفْ', 'تَا', 'ح'], types: ['sakin', 'madd', 'open'], level: 3 },
+  { ar: 'مِصْبَاح', plain: 'مصباح', en: 'Lamp', emoji: '💡', syllables: ['مِصْ', 'بَا', 'ح'], types: ['sakin', 'madd', 'open'], level: 3 },
+  { ar: 'صُنْدُوق', plain: 'صندوق', en: 'Box', emoji: '📦', syllables: ['صُنْ', 'دُو', 'ق'], types: ['sakin', 'madd', 'open'], level: 3 },
+  { ar: 'تِمْسَاح', plain: 'تمساح', en: 'Crocodile', emoji: '🐊', syllables: ['تِمْ', 'سَا', 'ح'], types: ['sakin', 'madd', 'open'], level: 3 },
+  { ar: 'دَلْفِين', plain: 'دلفين', en: 'Dolphin', emoji: '🐬', syllables: ['دَلْ', 'فِي', 'ن'], types: ['sakin', 'madd', 'open'], level: 3 },
+  { ar: 'لَيْمُون', plain: 'ليمون', en: 'Lemon', emoji: '🍋', syllables: ['لَيْ', 'مُو', 'ن'], types: ['sakin', 'madd', 'open'], level: 3 },
+];
+
+// ============================================================================
+// 2. MINIMAL PAIRS (Short vs Long Vowel Contrastive Orthographic Mapping)
+// ============================================================================
+
+export interface MinimalPair {
+  shortWord: string;
+  shortEn: string;
+  shortEmoji: string;
+  longWord: string;
+  longEn: string;
+  longEmoji: string;
+  madd: 'alif' | 'waw' | 'ya';
+}
+
+export const MINIMAL_PAIRS: MinimalPair[] = [
+  { shortWord: 'جَمَل', shortEn: 'Camel', shortEmoji: '🐪', longWord: 'جَمَال', longEn: 'Beauty', longEmoji: '✨', madd: 'alif' },
+  { shortWord: 'عَلَم', shortEn: 'Flag', shortEmoji: '🏳️', longWord: 'عَالَم', longEn: 'World', longEmoji: '🌍', madd: 'alif' },
+  { shortWord: 'كَتَبَ', shortEn: 'Wrote', shortEmoji: '✍️', longWord: 'كَاتِب', longEn: 'Writer', longEmoji: '🧑‍💻', madd: 'alif' },
+  { shortWord: 'لَعِبَ', shortEn: 'Played', shortEmoji: '🎲', longWord: 'لَاعِب', longEn: 'Player', longEmoji: '⚽', madd: 'alif' },
+  { shortWord: 'عَلِمَ', shortEn: 'Knew', shortEmoji: '💡', longWord: 'عَالِم', longEn: 'Scientist', longEmoji: '🔬', madd: 'alif' },
+  { shortWord: 'مَلِك', shortEn: 'King', shortEmoji: '👑', longWord: 'مَالِك', longEn: 'Owner', longEmoji: '🔑', madd: 'alif' },
+  { shortWord: 'سَفَر', shortEn: 'Travel', shortEmoji: '✈️', longWord: 'سَافَرَ', longEn: 'Traveled', longEmoji: '🧳', madd: 'alif' },
+  { shortWord: 'نَهَرَ', shortEn: 'Scolded', shortEmoji: '🗣️', longWord: 'نَهَار', longEn: 'Daytime', longEmoji: '☀️', madd: 'alif' },
+  { shortWord: 'سَمِعَ', shortEn: 'Heard', shortEmoji: '👂', longWord: 'سَامِع', longEn: 'Listener', longEmoji: '🎧', madd: 'alif' },
+  { shortWord: 'شَكَرَ', shortEn: 'Thanked', shortEmoji: '🙏', longWord: 'شَاكِر', longEn: 'Grateful', longEmoji: '💛', madd: 'alif' },
+  { shortWord: 'جَلَسَ', shortEn: 'Sat', shortEmoji: '🪑', longWord: 'جَالِس', longEn: 'Sitting', longEmoji: '🧘', madd: 'alif' },
+  { shortWord: 'سَكَنَ', shortEn: 'Lived', shortEmoji: '🏠', longWord: 'سَاكِن', longEn: 'Resident', longEmoji: '🧑', madd: 'alif' },
+  { shortWord: 'كَبُرَ', shortEn: 'Grew big', shortEmoji: '📈', longWord: 'كَبِير', longEn: 'Big', longEmoji: '🐘', madd: 'ya' },
+  { shortWord: 'صَغُرَ', shortEn: 'Grew small', shortEmoji: '📉', longWord: 'صَغِير', longEn: 'Small', longEmoji: '🐜', madd: 'ya' },
+  { shortWord: 'حَزِنَ', shortEn: 'Felt sad', shortEmoji: '😔', longWord: 'حَزِين', longEn: 'Sad', longEmoji: '😢', madd: 'ya' },
+  { shortWord: 'نَظُفَ', shortEn: 'Became clean', shortEmoji: '✨', longWord: 'نَظِيف', longEn: 'Clean', longEmoji: '🧼', madd: 'ya' },
+  { shortWord: 'عَصَرَ', shortEn: 'Squeezed', shortEmoji: '🍊', longWord: 'عَصِير', longEn: 'Juice', longEmoji: '🧃', madd: 'ya' },
+  { shortWord: 'خَرَجَ', shortEn: 'Went out', shortEmoji: '🚶', longWord: 'خُرُوج', longEn: 'Exit', longEmoji: '🚪', madd: 'waw' },
+  { shortWord: 'دَخَلَ', shortEn: 'Entered', shortEmoji: '➡️', longWord: 'دُخُول', longEn: 'Entry', longEmoji: '🏠', madd: 'waw' },
+  { shortWord: 'رَكِبَ', shortEn: 'Rode', shortEmoji: '🐴', longWord: 'رُكُوب', longEn: 'Riding', longEmoji: '🚲', madd: 'waw' },
+];
+
+// ============================================================================
+// 3. LOOK-ALIKE LETTER FAMILIES (الحروف المتشابهة — Dot Twins)
+// ============================================================================
+
+export interface LookAlikeFamily {
+  id: string;
+  letters: string[];
+  title: { ar: string; en: string };
+  tip: { ar: string; en: string };
+  color: string;
+}
+
+export const LOOK_ALIKE_FAMILIES: LookAlikeFamily[] = [
+  {
+    id: 'ba_ta_tha',
+    letters: ['ب', 'ت', 'ث'],
+    title: { ar: 'عائلة الباء والتاء والثاء', en: 'Ba • Ta • Tha' },
+    tip: { ar: 'ب نقطة تحت، ت نقطتان فوق، ث ثلاث نقاط فوق', en: 'ب = 1 below, ت = 2 above, ث = 3 above' },
+    color: '#0EA5E9',
+  },
+  {
+    id: 'jeem_haa_khaa',
+    letters: ['ج', 'ح', 'خ'],
+    title: { ar: 'عائلة الجيم والحاء والخاء', en: 'Jeem • Haa • Khaa' },
+    tip: { ar: 'ج نقطة في بطنها، ح بدون نقاط، خ نقطة فوقها', en: 'ج = dot inside, ح = no dot, خ = dot above' },
+    color: '#8B5CF6',
+  },
+  {
+    id: 'dal_thal',
+    letters: ['د', 'ذ'],
+    title: { ar: 'توأم الدال والذال', en: 'Dal • Thal' },
+    tip: { ar: 'د بدون نقاط، ذ نقطة فوقها', en: 'د = no dot, ذ = 1 dot above' },
+    color: '#EC4899',
+  },
+  {
+    id: 'ra_zay',
+    letters: ['ر', 'ز'],
+    title: { ar: 'توأم الراء والزاي', en: 'Ra • Zay' },
+    tip: { ar: 'ر بدون نقاط، ز نقطة فوقها', en: 'ر = no dot, ز = 1 dot above' },
+    color: '#E11D48',
+  },
+  {
+    id: 'seen_sheen',
+    letters: ['س', 'ش'],
+    title: { ar: 'توأم السين والشين', en: 'Seen • Sheen' },
+    tip: { ar: 'س بدون نقاط، ش ثلاث نقاط فوقها', en: 'س = no dots, ش = 3 dots above' },
+    color: '#F59E0B',
+  },
+  {
+    id: 'sad_dad',
+    letters: ['ص', 'ض'],
+    title: { ar: 'توأم الصاد والضاد', en: 'Sad • Dad' },
+    tip: { ar: 'ص بدون نقاط، ض نقطة فوقها', en: 'ص = no dot, ض = 1 dot above' },
+    color: '#10B981',
+  },
+  {
+    id: 'taa_zaa',
+    letters: ['ط', 'ظ'],
+    title: { ar: 'توأم الطاء والظاء', en: 'Taa • Zaa' },
+    tip: { ar: 'ط بدون نقاط، ظ نقطة فوقها', en: 'ط = no dot, ظ = 1 dot above' },
+    color: '#3B82F6',
+  },
+  {
+    id: 'ayn_ghayn',
+    letters: ['ع', 'غ'],
+    title: { ar: 'توأم العين والغين', en: 'Ayn • Ghayn' },
+    tip: { ar: 'ع بدون نقاط، غ نقطة فوقها', en: 'ع = no dot, غ = 1 dot above' },
+    color: '#9333EA',
+  },
+  {
+    id: 'fa_qaf',
+    letters: ['ف', 'ق'],
+    title: { ar: 'توأم الفاء والقاف', en: 'Fa • Qaf' },
+    tip: { ar: 'ف نقطة واحدة فوقها، ق نقطتان فوقها', en: 'ف = 1 dot above, ق = 2 dots above' },
+    color: '#4F46E5',
+  },
+];
+
+// ============================================================================
+// 4. TAA MARBUTA (ة) vs HAA (ه) vs TAA MAFTUHA (ت)
+// ============================================================================
+
+export type TaaHaaKind = 'taa_marbuta' | 'haa' | 'taa_maftuha';
+
+export interface TaaHaaWord {
+  ar: string;
+  plain: string;
+  stem: string; // word without the ending letter for fill-in-the-blank
+  ending: 'ة' | 'ه' | 'ت';
+  kind: TaaHaaKind;
+  en: string;
+  emoji: string;
+  level: 1 | 2 | 3;
+}
+
+export const TAA_HAA_WORDS: TaaHaaWord[] = [
+  // Taa Marbuta (ة) — 12 words
+  { ar: 'بَطَّة', plain: 'بطة', stem: 'بطـ', ending: 'ة', kind: 'taa_marbuta', en: 'Duck', emoji: '🦆', level: 1 },
+  { ar: 'كُرَة', plain: 'كرة', stem: 'كر', ending: 'ة', kind: 'taa_marbuta', en: 'Ball', emoji: '⚽', level: 1 },
+  { ar: 'ذُرَة', plain: 'ذرة', stem: 'ذر', ending: 'ة', kind: 'taa_marbuta', en: 'Corn', emoji: '🌽', level: 1 },
+  { ar: 'سَمَكَة', plain: 'سمكة', stem: 'سمكـ', ending: 'ة', kind: 'taa_marbuta', en: 'Fish', emoji: '🐟', level: 1 },
+  { ar: 'نَحْلَة', plain: 'نحلة', stem: 'نحلـ', ending: 'ة', kind: 'taa_marbuta', en: 'Bee', emoji: '🐝', level: 2 },
+  { ar: 'نَمْلَة', plain: 'نملة', stem: 'نملـ', ending: 'ة', kind: 'taa_marbuta', en: 'Ant', emoji: '🐜', level: 2 },
+  { ar: 'وَرْدَة', plain: 'وردة', stem: 'ورد', ending: 'ة', kind: 'taa_marbuta', en: 'Flower', emoji: '🌸', level: 2 },
+  { ar: 'شَجَرَة', plain: 'شجرة', stem: 'شجر', ending: 'ة', kind: 'taa_marbuta', en: 'Tree', emoji: '🌳', level: 2 },
+  { ar: 'نَجْمَة', plain: 'نجمة', stem: 'نجمـ', ending: 'ة', kind: 'taa_marbuta', en: 'Star', emoji: '⭐', level: 2 },
+  { ar: 'سَاعَة', plain: 'ساعة', stem: 'ساعـ', ending: 'ة', kind: 'taa_marbuta', en: 'Clock', emoji: '⏰', level: 2 },
+  { ar: 'مَدْرَسَة', plain: 'مدرسة', stem: 'مدرسـ', ending: 'ة', kind: 'taa_marbuta', en: 'School', emoji: '🏫', level: 3 },
+  { ar: 'حَدِيقَة', plain: 'حديقة', stem: 'حديقـ', ending: 'ة', kind: 'taa_marbuta', en: 'Park', emoji: '🏞️', level: 3 },
+
+  // Haa (ه) — 12 words
+  { ar: 'وَجْه', plain: 'وجه', stem: 'وجـ', ending: 'ه', kind: 'haa', en: 'Face', emoji: '😊', level: 1 },
+  { ar: 'مِيَاه', plain: 'مياه', stem: 'ميا', ending: 'ه', kind: 'haa', en: 'Waters', emoji: '💧', level: 1 },
+  { ar: 'فَوَاكِه', plain: 'فواكه', stem: 'فواكـ', ending: 'ه', kind: 'haa', en: 'Fruits', emoji: '🍓', level: 2 },
+  { ar: 'مُنَبِّه', plain: 'منبه', stem: 'منبـ', ending: 'ه', kind: 'haa', en: 'Alarm clock', emoji: '⏰', level: 2 },
+  { ar: 'جُنَيْه', plain: 'جنيه', stem: 'جنيـ', ending: 'ه', kind: 'haa', en: 'Coin / Pound', emoji: '🪙', level: 2 },
+  { ar: 'شَفَاه', plain: 'شفاه', stem: 'شفا', ending: 'ه', kind: 'haa', en: 'Lips', emoji: '👄', level: 2 },
+  { ar: 'كِتَابُه', plain: 'كتابه', stem: 'كتابـ', ending: 'ه', kind: 'haa', en: 'His book', emoji: '📖', level: 2 },
+  { ar: 'قَلَمُه', plain: 'قلمه', stem: 'قلمـ', ending: 'ه', kind: 'haa', en: 'His pen', emoji: '✏️', level: 2 },
+  { ar: 'بَيْتُه', plain: 'بيته', stem: 'بيتـ', ending: 'ه', kind: 'haa', en: 'His house', emoji: '🏠', level: 3 },
+  { ar: 'يَدُه', plain: 'يده', stem: 'يد', ending: 'ه', kind: 'haa', en: 'His hand', emoji: '✋', level: 1 },
+  { ar: 'أُمُّه', plain: 'أمه', stem: 'أمـ', ending: 'ه', kind: 'haa', en: 'His mom', emoji: '👩', level: 1 },
+  { ar: 'أَبُوه', plain: 'أبوه', stem: 'أبو', ending: 'ه', kind: 'haa', en: 'His dad', emoji: '👨', level: 2 },
+
+  // Taa Maftuha (ت) — 12 words
+  { ar: 'بَيْت', plain: 'بيت', stem: 'بيـ', ending: 'ت', kind: 'taa_maftuha', en: 'House', emoji: '🏠', level: 1 },
+  { ar: 'بِنْت', plain: 'بنت', stem: 'بنـ', ending: 'ت', kind: 'taa_maftuha', en: 'Girl', emoji: '👧', level: 1 },
+  { ar: 'أُخْت', plain: 'أخت', stem: 'أخـ', ending: 'ت', kind: 'taa_maftuha', en: 'Sister', emoji: '👧', level: 1 },
+  { ar: 'حُوت', plain: 'حوت', stem: 'حو', ending: 'ت', kind: 'taa_maftuha', en: 'Whale', emoji: '🐳', level: 1 },
+  { ar: 'تُوت', plain: 'توت', stem: 'تو', ending: 'ت', kind: 'taa_maftuha', en: 'Berry', emoji: '🍓', level: 1 },
+  { ar: 'زَيْت', plain: 'زيت', stem: 'زيـ', ending: 'ت', kind: 'taa_maftuha', en: 'Oil', emoji: '🫗', level: 2 },
+  { ar: 'صَوْت', plain: 'صوت', stem: 'صو', ending: 'ت', kind: 'taa_maftuha', en: 'Sound', emoji: '🔊', level: 2 },
+  { ar: 'وَقْت', plain: 'وقت', stem: 'وقـ', ending: 'ت', kind: 'taa_maftuha', en: 'Time', emoji: '⌛', level: 2 },
+  { ar: 'نَبَات', plain: 'نبات', stem: 'نبا', ending: 'ت', kind: 'taa_maftuha', en: 'Plant', emoji: '🪴', level: 2 },
+  { ar: 'بَسْكَوِيت', plain: 'بسكويت', stem: 'بسكويـ', ending: 'ت', kind: 'taa_maftuha', en: 'Cookie', emoji: '🍪', level: 3 },
+  { ar: 'عَنْكَبُوت', plain: 'عنكبوت', stem: 'عنكبو', ending: 'ت', kind: 'taa_maftuha', en: 'Spider', emoji: '🕷️', level: 3 },
+  { ar: 'حَلَوِيَّات', plain: 'حلويات', stem: 'حلويا', ending: 'ت', kind: 'taa_maftuha', en: 'Sweets', emoji: '🍬', level: 3 },
+];
+
+// ============================================================================
+// 5. ARABIC ROOTS & WORD FAMILIES (عائلة الكلمة والجذر الثلاثي)
+// ============================================================================
+
+export interface RootFamilyWord {
+  ar: string;
+  plain: string;
+  en: string;
+  emoji: string;
+}
+
+export interface RootFamily {
+  root: string; // e.g. 'ك - ت - ب'
+  letters: [string, string, string];
+  meaning: { ar: string; en: string };
+  words: RootFamilyWord[];
+  level: 1 | 2 | 3;
+}
+
+export const ROOT_FAMILIES: RootFamily[] = [
+  {
+    root: 'ك - ت - ب',
+    letters: ['ك', 'ت', 'ب'],
+    meaning: { ar: 'الكتابة', en: 'Writing' },
+    level: 1,
+    words: [
+      { ar: 'كِتَاب', plain: 'كتاب', en: 'Book', emoji: '📖' },
+      { ar: 'كَاتِب', plain: 'كاتب', en: 'Writer', emoji: '✍️' },
+      { ar: 'مَكْتَب', plain: 'مكتب', en: 'Desk', emoji: '🖥️' },
+      { ar: 'يَكْتُبُ', plain: 'يكتب', en: 'Writes', emoji: '📝' },
+    ],
+  },
+  {
+    root: 'ل - ع - ب',
+    letters: ['ل', 'ع', 'ب'],
+    meaning: { ar: 'اللعب', en: 'Playing' },
+    level: 1,
+    words: [
+      { ar: 'لُعْبَة', plain: 'لعبة', en: 'Toy', emoji: '🧸' },
+      { ar: 'مَلْعَب', plain: 'ملعب', en: 'Playground', emoji: '🏟️' },
+      { ar: 'لَاعِب', plain: 'لاعب', en: 'Player', emoji: '⚽' },
+      { ar: 'يَلْعَبُ', plain: 'يلعب', en: 'Plays', emoji: '🏃' },
+    ],
+  },
+  {
+    root: 'ق - ر - أ',
+    letters: ['ق', 'ر', 'أ'],
+    meaning: { ar: 'القراءة', en: 'Reading' },
+    level: 1,
+    words: [
+      { ar: 'قِرَاءَة', plain: 'قراءة', en: 'Reading', emoji: '📖' },
+      { ar: 'قَارِئ', plain: 'قارئ', en: 'Reader', emoji: '🧑‍🎓' },
+      { ar: 'يَقْرَأُ', plain: 'يقرأ', en: 'Reads', emoji: '📚' },
+      { ar: 'مَقْرُوء', plain: 'مقروء', en: 'Readable', emoji: '👀' },
+    ],
+  },
+  {
+    root: 'ع - ل - م',
+    letters: ['ع', 'ل', 'م'],
+    meaning: { ar: 'العلم والتعلم', en: 'Learning & Knowing' },
+    level: 1,
+    words: [
+      { ar: 'عِلْم', plain: 'علم', en: 'Science', emoji: '🔬' },
+      { ar: 'مُعَلِّم', plain: 'معلم', en: 'Teacher', emoji: '🧑‍🏫' },
+      { ar: 'مَعْلُومَة', plain: 'معلومة', en: 'Fact', emoji: '💡' },
+      { ar: 'يَتَعَلَّمُ', plain: 'يتعلم', en: 'Learns', emoji: '🎓' },
+    ],
+  },
+  {
+    root: 'ش - ر - ب',
+    letters: ['ش', 'ر', 'ب'],
+    meaning: { ar: 'الشرب', en: 'Drinking' },
+    level: 1,
+    words: [
+      { ar: 'شَرَاب', plain: 'شراب', en: 'Drink', emoji: '🥤' },
+      { ar: 'مَشْرُوب', plain: 'مشروب', en: 'Beverage', emoji: '🧃' },
+      { ar: 'شَارِب', plain: 'شارب', en: 'Drinker', emoji: '💧' },
+      { ar: 'يَشْرَبُ', plain: 'يشرب', en: 'Drinks', emoji: '🥛' },
+    ],
+  },
+  {
+    root: 'ر - س - م',
+    letters: ['ر', 'س', 'م'],
+    meaning: { ar: 'الرسم', en: 'Drawing' },
+    level: 2,
+    words: [
+      { ar: 'رَسْم', plain: 'رسم', en: 'Drawing', emoji: '🎨' },
+      { ar: 'رَسَّام', plain: 'رسام', en: 'Artist', emoji: '🖌️' },
+      { ar: 'مَرْسَم', plain: 'مرسم', en: 'Art studio', emoji: '🖼️' },
+      { ar: 'يَرْسُمُ', plain: 'يرسم', en: 'Draws', emoji: '✏️' },
+    ],
+  },
+  {
+    root: 'س - ب - ح',
+    letters: ['س', 'ب', 'ح'],
+    meaning: { ar: 'السباحة', en: 'Swimming' },
+    level: 2,
+    words: [
+      { ar: 'سِبَاحَة', plain: 'سباحة', en: 'Swimming', emoji: '🏊' },
+      { ar: 'مَسْبَح', plain: 'مسبح', en: 'Pool', emoji: '💦' },
+      { ar: 'سَبَّاح', plain: 'سباح', en: 'Swimmer', emoji: '🤿' },
+      { ar: 'يَسْبَحُ', plain: 'يسبح', en: 'Swims', emoji: '🐟' },
+    ],
+  },
+  {
+    root: 'ط - ب - خ',
+    letters: ['ط', 'ب', 'خ'],
+    meaning: { ar: 'الطبخ', en: 'Cooking' },
+    level: 2,
+    words: [
+      { ar: 'طَبْخ', plain: 'طبخ', en: 'Cooking', emoji: '🍲' },
+      { ar: 'طَبَّاخ', plain: 'طباخ', en: 'Chef', emoji: '👨‍🍳' },
+      { ar: 'مَطْبَخ', plain: 'مطبخ', en: 'Kitchen', emoji: '🍳' },
+      { ar: 'يَطْبُخُ', plain: 'يطبخ', en: 'Cooks', emoji: '🥄' },
+    ],
+  },
+  {
+    root: 'ز - ر - ع',
+    letters: ['ز', 'ر', 'ع'],
+    meaning: { ar: 'الزراعة', en: 'Planting' },
+    level: 2,
+    words: [
+      { ar: 'زَرْع', plain: 'زرع', en: 'Plant', emoji: '🌱' },
+      { ar: 'مُزَارِع', plain: 'مزارع', en: 'Farmer', emoji: '👨‍🌾' },
+      { ar: 'مَزْرَعَة', plain: 'مزرعة', en: 'Farm', emoji: '🚜' },
+      { ar: 'يَزْرَعُ', plain: 'يزرع', en: 'Plants', emoji: '🌾' },
+    ],
+  },
+  {
+    root: 'ج - ل - س',
+    letters: ['ج', 'ل', 'س'],
+    meaning: { ar: 'الجلوس', en: 'Sitting' },
+    level: 2,
+    words: [
+      { ar: 'جُلُوس', plain: 'جلوس', en: 'Sitting', emoji: '🧘' },
+      { ar: 'مَجْلِس', plain: 'مجلس', en: 'Sitting room', emoji: '🛋️' },
+      { ar: 'جَالِس', plain: 'جالس', en: 'Seated', emoji: '🪑' },
+      { ar: 'يَجْلِسُ', plain: 'يجلس', en: 'Sits', emoji: '⬇️' },
+    ],
+  },
+  {
+    root: 'ن - ظ - ر',
+    letters: ['ن', 'ظ', 'ر'],
+    meaning: { ar: 'النظر', en: 'Looking' },
+    level: 3,
+    words: [
+      { ar: 'نَظَر', plain: 'نظر', en: 'Sight', emoji: '👀' },
+      { ar: 'نَظَّارَة', plain: 'نظارة', en: 'Glasses', emoji: '👓' },
+      { ar: 'مَنْظَر', plain: 'منظر', en: 'View', emoji: '🏞️' },
+      { ar: 'يَنْظُرُ', plain: 'ينظر', en: 'Looks', emoji: '🔍' },
+    ],
+  },
+  {
+    root: 'ف - ت - ح',
+    letters: ['ف', 'ت', 'ح'],
+    meaning: { ar: 'الفتح', en: 'Opening' },
+    level: 3,
+    words: [
+      { ar: 'فَتْح', plain: 'فتح', en: 'Opening', emoji: '📂' },
+      { ar: 'مِفْتَاح', plain: 'مفتاح', en: 'Key', emoji: '🔑' },
+      { ar: 'مَفْتُوح', plain: 'مفتوح', en: 'Open', emoji: '🚪' },
+      { ar: 'يَفْتَحُ', plain: 'يفتح', en: 'Opens', emoji: '🔓' },
+    ],
+  },
+  {
+    root: 'س - م - ع',
+    letters: ['س', 'م', 'ع'],
+    meaning: { ar: 'السمع', en: 'Hearing' },
+    level: 3,
+    words: [
+      { ar: 'سَمْع', plain: 'سمع', en: 'Hearing', emoji: '👂' },
+      { ar: 'سَمَّاعَة', plain: 'سماعة', en: 'Headphones', emoji: '🎧' },
+      { ar: 'سَامِع', plain: 'سامع', en: 'Listener', emoji: '🎵' },
+      { ar: 'يَسْمَعُ', plain: 'يسمع', en: 'Hears', emoji: '🔊' },
+    ],
+  },
+  {
+    root: 'خ - ب - ز',
+    letters: ['خ', 'ب', 'ز'],
+    meaning: { ar: 'الخبز', en: 'Baking' },
+    level: 3,
+    words: [
+      { ar: 'خُبْز', plain: 'خبز', en: 'Bread', emoji: '🍞' },
+      { ar: 'خَبَّاز', plain: 'خباز', en: 'Baker', emoji: '👨‍🍳' },
+      { ar: 'مَخْبَز', plain: 'مخبز', en: 'Bakery', emoji: '🥐' },
+      { ar: 'يَخْبِزُ', plain: 'يخبز', en: 'Bakes', emoji: '🔥' },
+    ],
+  },
+];
+
+// ============================================================================
+// 6. DEMONSTRATIVES & PRONOUNS (هذا / هذه / أنا / نحن / هو / هي)
+// ============================================================================
+
+export type PronounKey = 'هَذَا' | 'هَذِهِ' | 'أَنَا' | 'نَحْنُ' | 'هُوَ' | 'هِيَ';
+
+export interface PronounMeta {
+  ar: PronounKey;
+  en: string;
+  rule: { ar: string; en: string };
+}
+
+export const PRONOUN_META: Record<PronounKey, PronounMeta> = {
+  'هَذَا': { ar: 'هَذَا', en: 'This (boy / masc.)', rule: { ar: 'للمفرد المذكر', en: 'For 1 masculine noun' } },
+  'هَذِهِ': { ar: 'هَذِهِ', en: 'This (girl / fem.)', rule: { ar: 'للمفرد المؤنث (غالباً ينتهي بـ ة)', en: 'For 1 feminine noun (often ends in ة)' } },
+  'أَنَا': { ar: 'أَنَا', en: 'I', rule: { ar: 'للمتكلم المفرد (الفعل يبدأ بـ أ)', en: 'For "I" (verb starts with أ)' } },
+  'نَحْنُ': { ar: 'نَحْنُ', en: 'We', rule: { ar: 'للجمع المتكلم (الفعل يبدأ بـ ن)', en: 'For "We" (verb starts with ن)' } },
+  'هُوَ': { ar: 'هُوَ', en: 'He', rule: { ar: 'للغائب المذكر (الفعل يبدأ بـ ي)', en: 'For "He" (verb starts with ي)' } },
+  'هِيَ': { ar: 'هِيَ', en: 'She', rule: { ar: 'للغائبة المؤنثة (الفعل يبدأ بـ ت)', en: 'For "She" (verb starts with ت)' } },
+};
+
+export interface PronounItem {
+  answer: PronounKey;
+  rest: string; // sentence after the blank
+  full: string;
+  en: string;
+  emoji: string;
+  category: 'demonstrative' | 'pronoun';
+  level: 1 | 2 | 3;
+}
+
+export const PRONOUN_ITEMS: PronounItem[] = [
+  // Demonstratives: هَذَا / هَذِهِ
+  { answer: 'هَذَا', rest: 'أَسَدٌ كَبِيرٌ', full: 'هَذَا أَسَدٌ كَبِيرٌ', en: 'This is a big lion', emoji: '🦁', category: 'demonstrative', level: 1 },
+  { answer: 'هَذَا', rest: 'كِتَابٌ جَدِيدٌ', full: 'هَذَا كِتَابٌ جَدِيدٌ', en: 'This is a new book', emoji: '📖', category: 'demonstrative', level: 1 },
+  { answer: 'هَذَا', rest: 'قَلَمٌ أَزْرَقُ', full: 'هَذَا قَلَمٌ أَزْرَقُ', en: 'This is a blue pen', emoji: '✏️', category: 'demonstrative', level: 1 },
+  { answer: 'هَذَا', rest: 'بَيْتٌ جَمِيلٌ', full: 'هَذَا بَيْتٌ جَمِيلٌ', en: 'This is a pretty house', emoji: '🏠', category: 'demonstrative', level: 1 },
+  { answer: 'هَذَا', rest: 'وَلَدٌ ذَكِيٌّ', full: 'هَذَا وَلَدٌ ذَكِيٌّ', en: 'This is a smart boy', emoji: '👦', category: 'demonstrative', level: 1 },
+  { answer: 'هَذِهِ', rest: 'قِطَّةٌ صَغِيرَةٌ', full: 'هَذِهِ قِطَّةٌ صَغِيرَةٌ', en: 'This is a little cat', emoji: '🐱', category: 'demonstrative', level: 1 },
+  { answer: 'هَذِهِ', rest: 'شَجَرَةٌ كَبِيرَةٌ', full: 'هَذِهِ شَجَرَةٌ كَبِيرَةٌ', en: 'This is a big tree', emoji: '🌳', category: 'demonstrative', level: 1 },
+  { answer: 'هَذِهِ', rest: 'سَيَّارَةٌ سَرِيعَةٌ', full: 'هَذِهِ سَيَّارَةٌ سَرِيعَةٌ', en: 'This is a fast car', emoji: '🚗', category: 'demonstrative', level: 1 },
+  { answer: 'هَذِهِ', rest: 'وَرْدَةٌ حَمْرَاءُ', full: 'هَذِهِ وَرْدَةٌ حَمْرَاءُ', en: 'This is a red flower', emoji: '🌹', category: 'demonstrative', level: 1 },
+  { answer: 'هَذِهِ', rest: 'بِنْتٌ شَاطِرَةٌ', full: 'هَذِهِ بِنْتٌ شَاطِرَةٌ', en: 'This is a smart girl', emoji: '👧', category: 'demonstrative', level: 1 },
+
+  // Pronouns: أَنَا / نَحْنُ / هُوَ / هِيَ
+  { answer: 'أَنَا', rest: 'أُحِبُّ أُمِّي وَأَبِي', full: 'أَنَا أُحِبُّ أُمِّي وَأَبِي', en: 'I love my mom and dad', emoji: '❤️', category: 'pronoun', level: 2 },
+  { answer: 'أَنَا', rest: 'أَقْرَأُ كِتَابِي', full: 'أَنَا أَقْرَأُ كِتَابِي', en: 'I read my book', emoji: '📖', category: 'pronoun', level: 2 },
+  { answer: 'أَنَا', rest: 'أَشْرَبُ الْحَلِيبَ', full: 'أَنَا أَشْرَبُ الْحَلِيبَ', en: 'I drink milk', emoji: '🥛', category: 'pronoun', level: 2 },
+  { answer: 'أَنَا', rest: 'أَلْعَبُ بِالْكُرَةِ', full: 'أَنَا أَلْعَبُ بِالْكُرَةِ', en: 'I play with the ball', emoji: '⚽', category: 'pronoun', level: 2 },
+  { answer: 'نَحْنُ', rest: 'نَلْعَبُ مَعًا', full: 'نَحْنُ نَلْعَبُ مَعًا', en: 'We play together', emoji: '👫', category: 'pronoun', level: 2 },
+  { answer: 'نَحْنُ', rest: 'نُحِبُّ الْعَرَبِيَّةَ', full: 'نَحْنُ نُحِبُّ الْعَرَبِيَّةَ', en: 'We love Arabic', emoji: '💚', category: 'pronoun', level: 2 },
+  { answer: 'نَحْنُ', rest: 'نَقْرَأُ الْقِصَّةَ', full: 'نَحْنُ نَقْرَأُ الْقِصَّةَ', en: 'We read the story', emoji: '📚', category: 'pronoun', level: 3 },
+  { answer: 'نَحْنُ', rest: 'نَرْسُمُ مَعًا', full: 'نَحْنُ نَرْسُمُ مَعًا', en: 'We draw together', emoji: '🎨', category: 'pronoun', level: 3 },
+  { answer: 'هُوَ', rest: 'وَلَدٌ شَاطِرٌ', full: 'هُوَ وَلَدٌ شَاطِرٌ', en: 'He is a smart boy', emoji: '👦', category: 'pronoun', level: 2 },
+  { answer: 'هُوَ', rest: 'يَقْرَأُ الْكِتَابَ', full: 'هُوَ يَقْرَأُ الْكِتَابَ', en: 'He reads the book', emoji: '📖', category: 'pronoun', level: 2 },
+  { answer: 'هُوَ', rest: 'يَلْعَبُ بِالْكُرَةِ', full: 'هُوَ يَلْعَبُ بِالْكُرَةِ', en: 'He plays with the ball', emoji: '⚽', category: 'pronoun', level: 3 },
+  { answer: 'هُوَ', rest: 'يَرْسُمُ شَمْسًا', full: 'هُوَ يَرْسُمُ شَمْسًا', en: 'He draws a sun', emoji: '☀️', category: 'pronoun', level: 3 },
+  { answer: 'هِيَ', rest: 'بِنْتٌ ذَكِيَّةٌ', full: 'هِيَ بِنْتٌ ذَكِيَّةٌ', en: 'She is a smart girl', emoji: '👧', category: 'pronoun', level: 2 },
+  { answer: 'هِيَ', rest: 'تَقْرَأُ الْقِصَّةَ', full: 'هِيَ تَقْرَأُ الْقِصَّةَ', en: 'She reads the story', emoji: '📚', category: 'pronoun', level: 2 },
+  { answer: 'هِيَ', rest: 'تَرْسُمُ وَرْدَةً', full: 'هِيَ تَرْسُمُ وَرْدَةً', en: 'She draws a flower', emoji: '🌸', category: 'pronoun', level: 3 },
+  { answer: 'هِيَ', rest: 'تَشْرَبُ الْعَصِيرَ', full: 'هِيَ تَشْرَبُ الْعَصِيرَ', en: 'She drinks juice', emoji: '🧃', category: 'pronoun', level: 3 },
+];
