@@ -118,6 +118,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (defs.length) setBadgeQueue((prev) => [...prev, ...defs]);
   }, []);
 
+  const dismissBadgeToast = useCallback(() => {
+    setBadgeQueue((q) => q.slice(1));
+  }, []);
+
+  const activeBadgeId = badgeQueue[0]?.id;
+  useEffect(() => {
+    if (!activeBadgeId) return;
+    const timer = window.setTimeout(() => {
+      dismissBadgeToast();
+    }, 4000);
+    return () => window.clearTimeout(timer);
+  }, [activeBadgeId, dismissBadgeToast]);
+
   const commit = useCallback((updater: (prev: UserProgress) => UserProgress) => {
     setProgress((prev) => {
       const next = updater(prev);
@@ -338,7 +351,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         focusMode,
         setFocusMode,
         activeBadgeToast: badgeQueue[0] || null,
-        dismissBadgeToast: () => setBadgeQueue((q) => q.slice(1)),
+        dismissBadgeToast,
         updatePreferences,
         setChildName,
         recordAnswer,

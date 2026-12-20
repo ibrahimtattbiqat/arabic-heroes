@@ -62,7 +62,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   {lang === 'ar' ? 'أبطال العربية' : 'Arabic Heroes'}
                 </div>
                 <div className="hidden sm:block text-[11px] font-semibold text-slate-500">
-                  {lang === 'ar' ? '١٦ عالماً • بدون إنترنت' : '16 Worlds • Offline Ready'}
+                  {lang === 'ar' ? '٢٠ عالماً • بدون إنترنت' : '20 Worlds • Offline Ready'}
                 </div>
               </div>
             </Link>
@@ -145,7 +145,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       {activeBadgeToast && (
         <div className="fixed top-16 left-1/2 z-50 w-[92%] max-w-sm -translate-x-1/2 animate-pop-in">
-          <div className="flex items-center gap-3 rounded-3xl border-2 border-sunny-300 bg-white p-3.5 shadow-xl">
+          <div
+            role="status"
+            aria-live="polite"
+            onClick={dismissBadgeToast}
+            className="flex cursor-pointer items-center gap-3 rounded-3xl border-2 border-sunny-300 bg-white p-3.5 shadow-xl active:scale-[0.98] transition"
+          >
             <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-sunny-100 text-2xl animate-wiggle">
               {activeBadgeToast.emoji}
             </div>
@@ -158,7 +163,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </div>
               <div className="text-xs text-slate-500">{activeBadgeToast.description[lang]}</div>
             </div>
-            <button type="button" onClick={dismissBadgeToast} className="rounded-xl p-1 text-slate-400 hover:bg-slate-100">
+            <button
+              type="button"
+              aria-label={lang === 'ar' ? 'إغلاق' : 'Close'}
+              onClick={(e) => {
+                e.stopPropagation();
+                dismissBadgeToast();
+              }}
+              className="rounded-xl p-1 text-slate-400 hover:bg-slate-100"
+            >
               <X className="h-4 w-4" />
             </button>
           </div>
